@@ -19,6 +19,14 @@ export function SessionPermissionDock(props: {
     return value
   }
 
+  const headline = () => {
+    const key = `permission.ask.${props.request.permission}`
+    // The translator returns undefined for unknown keys, so check for a real string.
+    const value = language.t(key as Parameters<typeof language.t>[0])
+    if (typeof value === "string" && value !== key) return value
+    return language.t("permission.ask.generic", { tool: props.request.permission })
+  }
+
   return (
     <DockPrompt
       kind="permission"
@@ -27,7 +35,7 @@ export function SessionPermissionDock(props: {
           <span data-slot="permission-icon">
             <Icon name="warning" size="normal" />
           </span>
-          <div data-slot="permission-header-title">{language.t("notification.permission.title")}</div>
+          <div data-slot="permission-header-title">{headline()}</div>
         </div>
       }
       footer={

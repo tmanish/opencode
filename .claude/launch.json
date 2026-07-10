@@ -1,0 +1,12 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "app",
+      "runtimeExecutable": "/Users/manish/.bun/bin/bun",
+      "runtimeArgs": ["dev", "--", "--port", "4444"],
+      "cwd": "packages/app",
+      "port": 4444
+    }
+  ]
+}

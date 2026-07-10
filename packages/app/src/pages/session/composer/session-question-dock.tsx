@@ -223,7 +223,18 @@ export const SessionQuestionDock: Component<{ request: QuestionRequest; onSubmit
   }
 
   const replyMutation = useMutation(() => ({
-    mutationFn: (answers: QuestionAnswer[]) => sdk().client.question.reply({ requestID: props.request.id, answers }),
+    // V2 sessions keep pending questions in the durable core; after a server
+    // restart the legacy in-memory map no longer knows them, so retry via v2.
+    mutationFn: (answers: QuestionAnswer[]) =>
+      sdk()
+        .client.question.reply({ requestID: props.request.id, answers })
+        .catch(() =>
+          sdk().client.v2.session.question.reply({
+            sessionID: props.request.sessionID,
+            requestID: props.request.id,
+            questionV2Reply: { answers },
+          }),
+        ),
     onMutate: () => {
       props.onSubmit()
     },
@@ -235,7 +246,12 @@ export const SessionQuestionDock: Component<{ request: QuestionRequest; onSubmit
   }))
 
   const rejectMutation = useMutation(() => ({
-    mutationFn: () => sdk().client.question.reject({ requestID: props.request.id }),
+    mutationFn: () =>
+      sdk()
+        .client.question.reject({ requestID: props.request.id })
+        .catch(() =>
+          sdk().client.v2.session.question.reject({ sessionID: props.request.sessionID, requestID: props.request.id }),
+        ),
     onMutate: () => {
       props.onSubmit()
     },

@@ -58,6 +58,8 @@ import { sessionTitle } from "@/utils/session-title"
 import { pathKey } from "@/utils/path-key"
 import { useGlobal } from "@/context/global"
 import { useCommand } from "@/context/command"
+import { usePermission } from "@/context/permission"
+import { sessionAttention, useSessionTabAvatarState } from "@/pages/layout/project-avatar-state"
 import { Binary } from "@opencode-ai/core/util/binary"
 import { ServerRowMenu } from "@/components/server/server-row-menu"
 import { ServerHealthIndicator } from "@/components/server/server-row"
@@ -82,14 +84,17 @@ const HOME_PROJECT_NAV_LABEL = "min-w-0 flex-1 overflow-hidden text-ellipsis whi
 const HOME_PROJECT_NAV_ROW = `${HOME_ROW_LAYOUT} h-7 gap-2 px-1.5 [font-weight:440] text-v2-text-text-muted hover:bg-v2-background-bg-layer-01 hover:text-v2-text-text-base hover:[box-shadow:inset_0_0_0_0.5px_var(--v2-border-border-muted)] data-[selected]:bg-v2-background-bg-layer-03 data-[selected]:text-v2-text-text-base data-[selected]:[box-shadow:inset_0_0_0_0.5px_var(--v2-border-border-muted)] data-[selected]:hover:bg-v2-background-bg-layer-03 focus-visible:bg-v2-background-bg-layer-01 focus-visible:text-v2-text-text-base focus-visible:[box-shadow:inset_0_0_0_0.5px_var(--v2-border-border-muted)]`
 const HOME_SECTION_LABEL = "text-v2-text-text-muted [font-weight:440]"
 
+type HomeSessionAttention = "question" | "permission"
+
 type HomeSessionRecord = {
   session: Session
   project: LocalProject
   projectName: string
+  attention?: HomeSessionAttention
 }
 
 type HomeSessionGroup = {
-  id: "today" | "yesterday" | "older"
+  id: "attention" | "today" | "yesterday" | "older"
   title: string
   sessions: HomeSessionRecord[]
 }
@@ -346,7 +351,12 @@ export function NewHome() {
     return allRecords().filter((record) => matchesHomeSessionSearch(record, query))
   })
   const searchOpen = createMemo(() => state.searchFocused && search().length > 0)
-  const groups = createMemo(() => groupSessions(records(), language))
+  const permission = usePermission()
+  const groups = createMemo(() =>
+    groupSessions(records(), language, (record) =>
+      sessionAttention(focusedSync(), permission, record.session.directory, record.session.id),
+    ),
+  )
   const sessionHeaderOpacity = useHomeSessionHeaderOpacity(groups)
   const prefetched = new Set<string>()
 
@@ -456,11 +466,11 @@ export function NewHome() {
     openProjectNewSession(conn, project.worktree)
   }
 
-  function openProjectNewSession(conn: ServerConnection.Any, directory: string) {
+  function openProjectNewSession(conn: ServerConnection.Any, directory: string, prompt?: string) {
     const ctx = global.ensureServerCtx(conn)
     ctx.projects.open(directory)
     ctx.projects.touch(directory)
-    tabs.newDraft({ server: ServerConnection.key(conn), directory })
+    tabs.newDraft({ server: ServerConnection.key(conn), directory }, prompt)
   }
 
   function editProject(conn: ServerConnection.Any, project: LocalProject) {
@@ -618,7 +628,21 @@ export function NewHome() {
             >
               <Show
                 when={groups().length > 0}
-                fallback={<HomeSessionsEmpty onNewSession={newSessionProject() ? openNewSession : undefined} />}
+                fallback={
+                  <HomeSessionsEmpty
+                    onNewSession={newSessionProject() ? openNewSession : undefined}
+                    onPrompt={
+                      newSessionProject()
+                        ? (text) => {
+                            const conn = focusedServer()
+                            const project = newSessionProject()
+                            if (!conn || !project) return
+                            openProjectNewSession(conn, project.worktree, text)
+                          }
+                        : undefined
+                    }
+                  />
+                }
               >
                 <div ref={sessionHeaderOpacity.setContentRef} class="flex flex-col pt-3 pr-3 pb-16">
                   <For each={groups()}>
@@ -1416,6 +1440,11 @@ function HomeSessionRow(props: {
   const language = useLanguage()
   const title = createMemo(() => sessionTitle(props.record.session.title) || props.record.session.id)
   const showProjectName = () => props.showProjectName && props.record.projectName
+  const avatarState = useSessionTabAvatarState(
+    () => props.server,
+    () => props.record.session.directory,
+    () => props.record.session.id,
+  )
 
   return (
     <div
@@ -1444,6 +1473,21 @@ function HomeSessionRow(props: {
             {props.record.projectName}
           </span>
         </Show>
+        <Show when={props.record.attention}>
+          {(attention) => (
+            <span class="ml-auto flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[12px] leading-4 text-v2-state-fg-warning [font-weight:480]">
+              <span aria-hidden="true" class="size-1.5 animate-pulse rounded-full bg-v2-state-fg-warning" />
+              {language.t(
+                attention() === "question" ? "home.sessions.status.question" : "home.sessions.status.permission",
+              )}
+            </span>
+          )}
+        </Show>
+        <Show when={!props.record.attention && avatarState.loading()}>
+          <span class="ml-auto shrink-0 whitespace-nowrap text-[12px] leading-4 text-v2-text-text-faint [font-weight:440]">
+            {language.t("home.sessions.status.working")}
+          </span>
+        </Show>
       </button>
       <Show when={SHOW_HOME_SESSION_ARCHIVE}>
         <div class="hover-reveal absolute right-1.5 top-1/2 flex -translate-y-1/2 items-center gap-1 group-hover/session:opacity-100 focus-within:opacity-100">
@@ -1467,16 +1511,47 @@ function HomeSessionRow(props: {
   )
 }
 
-function HomeSessionsEmpty(props: { onNewSession?: () => void }) {
+function HomeSessionsEmpty(props: { onNewSession?: () => void; onPrompt?: (text: string) => void }) {
   const language = useLanguage()
+  const starters = [
+    { icon: "help", title: "home.starter.explain.title", description: "home.starter.explain.description", prompt: "home.starter.explain.prompt" },
+    { icon: "edit", title: "home.starter.fix.title", description: "home.starter.fix.description", prompt: "home.starter.fix.prompt" },
+    { icon: "grid-plus", title: "home.starter.build.title", description: "home.starter.build.description", prompt: "home.starter.build.prompt" },
+  ] as const
   return (
     <div class="flex min-h-full flex-col items-center gap-4 px-6 pt-[52px] text-center">
-      <div class="shrink-0 text-[13px] leading-[13px] tracking-[-0.04px] text-v2-text-text-base [font-weight:530]">
+      <div class="shrink-0 text-[15px] leading-5 tracking-[-0.04px] text-v2-text-text-base [font-weight:530]">
         {language.t("home.sessions.empty")}
       </div>
-      <p class="mb-1 text-center text-[13px] leading-5 tracking-[-0.04px] text-v2-text-text-muted [font-weight:440]">
+      <p class="mb-1 max-w-[400px] text-center text-[13px] leading-5 tracking-[-0.04px] text-v2-text-text-muted [font-weight:440]">
         {language.t("home.sessions.empty.description")}
       </p>
+      <Show when={props.onPrompt}>
+        {(onPrompt) => (
+          <div class="flex w-full max-w-[400px] flex-col gap-2">
+            <For each={starters}>
+              {(starter) => (
+                <button
+                  type="button"
+                  data-action="home-starter-prompt"
+                  class="flex w-full cursor-default items-center gap-3 rounded-[10px] border border-v2-border-border-muted bg-v2-background-bg-layer-01 px-4 py-3 text-left transition-[background-color,border-color] duration-[120ms] hover:border-v2-border-border-base hover:bg-v2-background-bg-layer-02 focus-visible:outline-none focus-visible:border-v2-border-border-focus"
+                  onClick={() => onPrompt()(language.t(starter.prompt))}
+                >
+                  <IconV2 name={starter.icon} class="size-4 shrink-0 text-v2-icon-icon-muted" />
+                  <span class="flex min-w-0 flex-col">
+                    <span class="text-[13px] leading-5 text-v2-text-text-base [font-weight:530]">
+                      {language.t(starter.title)}
+                    </span>
+                    <span class="text-[12px] leading-4 text-v2-text-text-faint [font-weight:440]">
+                      {language.t(starter.description)}
+                    </span>
+                  </span>
+                </button>
+              )}
+            </For>
+          </div>
+        )}
+      </Show>
       <Show when={props.onNewSession}>
         {(onNewSession) => (
           <ButtonV2 data-action="home-new-session" variant="neutral" size="normal" icon="edit" onClick={onNewSession()}>
@@ -1501,16 +1576,23 @@ function HomeSessionSkeleton(props: { label: string }) {
   )
 }
 
-function groupSessions(records: HomeSessionRecord[], language: ReturnType<typeof useLanguage>): HomeSessionGroup[] {
+function groupSessions(
+  records: HomeSessionRecord[],
+  language: ReturnType<typeof useLanguage>,
+  attention: (record: HomeSessionRecord) => HomeSessionAttention | undefined,
+): HomeSessionGroup[] {
+  const stamped = records.map((record) => ({ ...record, attention: attention(record) }))
+  const attentionSessions = stamped.filter((record) => record.attention)
+  const rest = stamped.filter((record) => !record.attention)
   const now = DateTime.local()
   const yesterday = now.minus({ days: 1 })
-  const todaySessions = records.filter((record) =>
+  const todaySessions = rest.filter((record) =>
     DateTime.fromMillis(record.session.time.updated ?? record.session.time.created).hasSame(now, "day"),
   )
-  const yesterdaySessions = records.filter((record) =>
+  const yesterdaySessions = rest.filter((record) =>
     DateTime.fromMillis(record.session.time.updated ?? record.session.time.created).hasSame(yesterday, "day"),
   )
-  const olderSessions = records.filter((record) => {
+  const olderSessions = rest.filter((record) => {
     const time = DateTime.fromMillis(record.session.time.updated ?? record.session.time.created)
     return !time.hasSame(now, "day") && !time.hasSame(yesterday, "day")
   })
@@ -1520,6 +1602,11 @@ function groupSessions(records: HomeSessionRecord[], language: ReturnType<typeof
       : language.t("home.sessions.group.older")
 
   return [
+    {
+      id: "attention" as const,
+      title: language.t("home.sessions.group.attention"),
+      sessions: attentionSessions,
+    },
     { id: "today" as const, title: language.t("home.sessions.group.today"), sessions: todaySessions },
     { id: "yesterday" as const, title: language.t("home.sessions.group.yesterday"), sessions: yesterdaySessions },
     { id: "older" as const, title: olderTitle, sessions: olderSessions },

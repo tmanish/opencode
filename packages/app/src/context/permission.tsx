@@ -119,8 +119,18 @@ export const { use: usePermission, provider: PermissionProvider } = createSimple
     }
 
     const respond: PermissionRespondFn = (input) => {
-      serverSDK()
-        .client.permission.respond(input)
+      const client = serverSDK().client
+      client.permission
+        .respond(input)
+        // V2 sessions keep pending permissions in the durable core; after a server
+        // restart the legacy in-memory map no longer knows them, so retry via v2.
+        .catch(() =>
+          client.v2.session.permission.reply({
+            sessionID: input.sessionID,
+            requestID: input.permissionID,
+            reply: input.response,
+          }),
+        )
         .catch(() => {
           responded.delete(input.permissionID)
         })

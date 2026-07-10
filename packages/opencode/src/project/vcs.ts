@@ -273,6 +273,12 @@ export const ApplyResult = Schema.Struct({
 })
 export type ApplyResult = Schema.Schema.Type<typeof ApplyResult>
 
+export const CommandResult = Schema.Struct({
+  ok: Schema.Boolean,
+  output: Schema.String,
+}).annotate({ identifier: "VcsCommandResult" })
+export type CommandResult = Schema.Schema.Type<typeof CommandResult>
+
 export class PatchApplyError extends Schema.TaggedErrorClass<PatchApplyError>()("VcsPatchApplyError", {
   message: Schema.String,
   reason: Schema.Literals(["non-git", "not-clean"]),
@@ -286,6 +292,8 @@ export interface Interface {
   readonly diff: (mode: Mode, options?: DiffOptions) => Effect.Effect<FileDiff[]>
   readonly diffRaw: () => Effect.Effect<string>
   readonly apply: (input: ApplyInput) => Effect.Effect<ApplyResult, PatchApplyError>
+  readonly commit: (message: string) => Effect.Effect<CommandResult>
+  readonly push: () => Effect.Effect<CommandResult>
 }
 
 interface State {
@@ -294,6 +302,14 @@ interface State {
 }
 
 export class Service extends Context.Service<Service, Interface>()("@opencode/Vcs") {}
+
+// Git writes errors and push progress to stderr, so stdout alone is usually empty.
+function fullOutput(result: Git.Result) {
+  return [result.stdout.toString("utf8"), result.stderr.toString("utf8")]
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join("\n")
+}
 
 const layer: Layer.Layer<Service, never, Git.Service | EventV2Bridge.Service> = Layer.effect(
   Service,
@@ -413,6 +429,25 @@ const layer: Layer.Layer<Service, never, Git.Service | EventV2Bridge.Service> = 
           })
         }
         return { applied: true }
+      }),
+      commit: Effect.fn("Vcs.commit")(function* (message: string) {
+        const ctx = yield* InstanceState.context
+        if (ctx.project.vcs !== "git") return { ok: false, output: "Project is not git-based" }
+        const staged = yield* git.run(["add", "-A", "--", "."], { cwd: ctx.directory })
+        if (staged.exitCode !== 0) return { ok: false, output: fullOutput(staged) }
+        const committed = yield* git.run(["commit", "-m", message], { cwd: ctx.directory })
+        return { ok: committed.exitCode === 0, output: fullOutput(committed) }
+      }),
+      push: Effect.fn("Vcs.push")(function* () {
+        const ctx = yield* InstanceState.context
+        if (ctx.project.vcs !== "git") return { ok: false, output: "Project is not git-based" }
+        // Setting upstream only when absent keeps fork-style branches tracking their own remote.
+        const upstream = yield* git.run(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"], {
+          cwd: ctx.directory,
+        })
+        const args = upstream.exitCode === 0 ? ["push"] : ["push", "-u", "origin", "HEAD"]
+        const pushed = yield* git.run(args, { cwd: ctx.directory })
+        return { ok: pushed.exitCode === 0, output: fullOutput(pushed) }
       }),
     })
   }),

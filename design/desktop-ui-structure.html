@@ -1,0 +1,559 @@
+<!doctype html>
+<html lang="en" data-scheme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>OpenCode Desktop — UI Structure &amp; Design Baseline</title>
+<style>
+/* ══════════════════════════════════════════════════════════════════════
+   DESIGN TOKENS — copied verbatim from packages/ui/src/v2/styles/
+   (colors.css primitives + theme.css semantic mappings, light & dark).
+   These are the app's REAL tokens. Restyle here → it maps 1:1 to the app.
+   ══════════════════════════════════════════════════════════════════════ */
+:root {
+  /* primitives (colors.css) */
+  --grey-50:#ffffff; --grey-100:#fafafa; --grey-200:#f2f2f2; --grey-300:#eeeeee;
+  --grey-400:#dbdbdb; --grey-500:#aeaeae; --grey-600:#808080; --grey-700:#5c5c5c;
+  --grey-800:#3a3a3a; --grey-900:#2e2e2e; --grey-1000:#242424; --grey-1100:#161616;
+  --grey-1200:#080808;
+  --blue-400:#a9bffd; --blue-500:#7698fd; --blue-600:#3b5cf6; --blue-700:#3250df;
+  --blue-900:#263fa9;
+
+  /* semantic — light (theme.css :root) */
+  --bg-base:var(--grey-50); --bg-deep:var(--grey-100);
+  --bg-layer-01:var(--grey-100); --bg-layer-02:var(--grey-200);
+  --bg-layer-03:var(--grey-300); --bg-layer-04:var(--grey-400);
+  --bg-accent:var(--blue-600);
+  --text-base:var(--grey-1100); --text-muted:var(--grey-700); --text-faint:var(--grey-600);
+  --text-inverse:var(--grey-50); --text-accent:var(--blue-600);
+  --border-muted:rgba(0,0,0,.08); --border-base:rgba(0,0,0,.10);
+  --border-strong:rgba(0,0,0,.20); --border-focus:var(--blue-500);
+  --overlay-hover:rgba(0,0,0,.04);
+  --state-fg-success:#1a7f37; --state-fg-warning:#8e7231; --state-fg-danger:#c53030;
+  --agent-plan:#a83a74; --agent-build:#263fa9; --agent-explore:#8e7231;
+  color-scheme: light;
+}
+[data-scheme="dark"] {
+  /* semantic — dark (theme.css [data-color-scheme="dark"]) */
+  --bg-base:var(--grey-1100); --bg-deep:var(--grey-1200);
+  --bg-layer-01:var(--grey-1000); --bg-layer-02:var(--grey-900);
+  --bg-layer-03:var(--grey-800); --bg-layer-04:var(--grey-700);
+  --bg-accent:var(--blue-600);
+  --text-base:var(--grey-100); --text-muted:var(--grey-500); --text-faint:var(--grey-600);
+  --text-inverse:var(--grey-1100); --text-accent:var(--blue-400);
+  --border-muted:rgba(255,255,255,.08); --border-base:rgba(255,255,255,.10);
+  --border-strong:rgba(255,255,255,.20); --border-focus:var(--blue-500);
+  --overlay-hover:rgba(255,255,255,.06);
+  --state-fg-success:#4ade80; --state-fg-warning:#facc15; --state-fg-danger:#f87171;
+  --agent-plan:#f6a8cf; --agent-build:#a9bffd; --agent-explore:#f2d478;
+  color-scheme: dark;
+}
+
+/* ── document chrome (this page itself, not the app) ── */
+* { box-sizing:border-box; margin:0; }
+body {
+  font:14px/1.55 -apple-system, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+  background:var(--bg-deep); color:var(--text-base);
+  padding:24px 28px 80px;
+}
+h1 { font-size:20px; font-weight:650; letter-spacing:-.01em; }
+h2 { font-size:15px; font-weight:600; margin:0 0 10px; }
+p.lede { color:var(--text-muted); max-width:72ch; margin:6px 0 0; }
+code, .file { font:12px/1.4 "SF Mono", ui-monospace, Menlo, monospace; }
+.toolbar { display:flex; gap:8px; align-items:center; margin:18px 0 22px; flex-wrap:wrap; }
+.toolbar .spacer { flex:1; }
+button.chip {
+  border:1px solid var(--border-base); background:var(--bg-base); color:var(--text-muted);
+  border-radius:999px; padding:5px 14px; font-size:13px; cursor:pointer;
+}
+button.chip:hover { background:var(--overlay-hover); }
+button.chip[aria-pressed="true"] { background:var(--bg-accent); border-color:var(--bg-accent); color:#fff; }
+section.screen { display:none; }
+section.screen.active { display:block; }
+
+/* ── wireframe primitives ── */
+.frame {
+  border:1px solid var(--border-strong); border-radius:10px; overflow:hidden;
+  background:var(--bg-deep); box-shadow:0 12px 40px rgba(0,0,0,.25);
+  margin-top:14px;
+}
+.region {
+  position:relative; border:1px dashed var(--border-base); border-radius:6px;
+  background:var(--bg-base); min-height:34px; padding:8px;
+}
+.region .tag {
+  position:absolute; top:-1px; left:-1px; z-index:2;
+  font-size:10px; font-weight:600; letter-spacing:.02em;
+  background:var(--bg-layer-03); color:var(--text-muted);
+  padding:1px 7px; border-radius:6px 0 6px 0; white-space:nowrap;
+}
+.region:hover { border-color:var(--border-focus); }
+.region:hover > .tag { background:var(--bg-accent); color:#fff; }
+.region .file {
+  display:block; color:var(--text-faint); font-size:10.5px; margin-top:2px;
+  word-break:break-all;
+}
+body[data-annotations="off"] .region .file { display:none; }
+body[data-annotations="off"] .region .tag { opacity:.4; }
+.hint { color:var(--text-muted); font-size:12.5px; }
+.muted { color:var(--text-faint); }
+.pill {
+  display:inline-block; border:1px solid var(--border-base); border-radius:999px;
+  padding:1px 9px; font-size:11px; color:var(--text-muted); background:var(--bg-layer-01);
+}
+.dot { display:inline-block; width:8px; height:8px; border-radius:50%; }
+.notes {
+  margin-top:14px; border:1px solid var(--border-base); border-left:3px solid var(--bg-accent);
+  border-radius:8px; padding:12px 16px; background:var(--bg-base);
+}
+.notes h3 { font-size:13px; margin:0 0 6px; }
+.notes ul { margin:0; padding-left:18px; color:var(--text-muted); font-size:13px; }
+.notes li { margin:3px 0; }
+.notes li strong { color:var(--text-base); }
+.enhance {
+  margin-top:10px; border:2px dashed var(--border-strong); border-radius:8px;
+  padding:12px 16px; color:var(--text-faint); font-size:13px; background:transparent;
+}
+.enhance b { color:var(--text-muted); }
+
+/* ═══════════════ TITLEBAR ANATOMY ═══════════════ */
+.titlebar-demo { display:flex; align-items:stretch; gap:6px; padding:6px 8px; height:44px;
+  background:var(--bg-deep); border-bottom:1px solid var(--border-muted); }
+.titlebar-demo .region { display:flex; align-items:center; justify-content:center;
+  font-size:11px; color:var(--text-muted); min-height:0; padding:2px 8px; }
+.tl-lights { width:64px; flex:none; }
+.tl-tabs { flex:2; }
+.tl-spacer { flex:3; border-style:dotted; }
+
+/* ═══════════════ HOME ═══════════════ */
+.home-body { padding:28px; display:flex; justify-content:center; background:var(--bg-deep); }
+.home-card { width:100%; max-width:1000px; border:1px solid var(--border-base);
+  border-radius:12px; background:var(--bg-base); display:grid;
+  grid-template-columns:280px 1fr; min-height:420px; overflow:hidden; }
+.home-col { padding:14px; display:flex; flex-direction:column; gap:10px; }
+.home-col + .home-col { border-left:1px solid var(--border-muted); }
+.list-row { display:flex; align-items:center; gap:8px; padding:6px 8px; border-radius:6px;
+  font-size:12.5px; color:var(--text-muted); }
+.list-row:hover { background:var(--overlay-hover); }
+.avatar { width:18px; height:18px; border-radius:5px; flex:none; }
+
+/* ═══════════════ SESSION ═══════════════ */
+.session-frame { display:flex; flex-direction:column; height:640px; }
+.session-body { flex:1; display:flex; gap:8px; padding:8px; min-height:0; }
+.col { display:flex; flex-direction:column; gap:8px; min-height:0; }
+.session-panel { flex:1.2; }
+.side-col { flex:1; }
+.resize { width:5px; border-radius:3px; background:var(--border-muted); align-self:stretch; flex:none; cursor:col-resize; }
+.resize.h { width:auto; height:5px; cursor:row-resize; }
+.timeline { flex:1; overflow:hidden; }
+.msg { border:1px solid var(--border-muted); border-radius:8px; padding:8px 10px;
+  margin:8px 0 0; font-size:12px; color:var(--text-muted); background:var(--bg-layer-01); }
+.msg.user { background:var(--bg-layer-02); margin-left:15%; }
+.dock { border:1px solid var(--border-base); border-radius:8px; padding:6px 10px;
+  font-size:11.5px; color:var(--text-muted); background:var(--bg-layer-01); }
+.composer { border:1px solid var(--border-strong); border-radius:10px; padding:10px;
+  background:var(--bg-layer-01); }
+.composer .row { display:flex; gap:6px; margin-top:8px; align-items:center; }
+.tabsbar { display:flex; gap:2px; padding:4px 6px 0; border-bottom:1px solid var(--border-muted);
+  font-size:11.5px; color:var(--text-muted); }
+.tab { padding:4px 10px; border-radius:6px 6px 0 0; }
+.tab.active { background:var(--bg-layer-02); color:var(--text-base); }
+.filetree-pane { height:150px; }
+.term { background:var(--grey-1200); color:#9fe89f; font:11px/1.5 "SF Mono", ui-monospace, monospace;
+  border-radius:6px; padding:8px; flex:1; }
+
+/* ═══════════════ NEW SESSION ═══════════════ */
+.newsession-body { display:flex; flex-direction:column; align-items:center; padding:70px 24px 60px;
+  background:var(--bg-deep); gap:18px; }
+.wordmark { font-size:26px; font-weight:700; letter-spacing:-.02em; color:var(--text-base); }
+
+/* ═══════════════ PALETTE / SETTINGS ═══════════════ */
+.dialog { max-width:640px; margin:26px auto; border:1px solid var(--border-strong);
+  border-radius:12px; background:var(--bg-base); box-shadow:0 24px 60px rgba(0,0,0,.35); overflow:hidden; }
+.dialog .search { padding:12px 14px; border-bottom:1px solid var(--border-muted);
+  color:var(--text-faint); font-size:13px; }
+.group-title { font-size:10.5px; text-transform:uppercase; letter-spacing:.06em;
+  color:var(--text-faint); padding:10px 14px 4px; }
+.result { display:flex; gap:10px; padding:7px 14px; font-size:12.5px; color:var(--text-muted); align-items:center; }
+.result:hover { background:var(--overlay-hover); }
+.kbd { margin-left:auto; font:10.5px "SF Mono", ui-monospace, monospace; border:1px solid var(--border-base);
+  border-radius:4px; padding:1px 5px; color:var(--text-faint); }
+.settings-grid { display:grid; grid-template-columns:190px 1fr; min-height:380px; }
+.rail { border-right:1px solid var(--border-muted); padding:12px 8px; display:flex; flex-direction:column; gap:2px; }
+.rail .sec { font-size:10.5px; text-transform:uppercase; letter-spacing:.06em; color:var(--text-faint);
+  padding:10px 8px 3px; }
+.rail .item { padding:5px 10px; border-radius:6px; font-size:13px; color:var(--text-muted); }
+.rail .item.active { background:var(--bg-layer-02); color:var(--text-base); }
+.rail .foot { margin-top:auto; font-size:10.5px; color:var(--text-faint); padding:8px; }
+.settings-content { padding:16px 20px; display:flex; flex-direction:column; gap:10px; }
+.setting-row { display:flex; justify-content:space-between; gap:16px; padding:8px 0;
+  border-bottom:1px solid var(--border-muted); font-size:13px; color:var(--text-muted); }
+
+/* token swatches */
+.swatches { display:grid; grid-template-columns:repeat(auto-fill,minmax(190px,1fr)); gap:8px; margin-top:12px; }
+.swatch { display:flex; align-items:center; gap:10px; border:1px solid var(--border-muted);
+  border-radius:8px; padding:8px 10px; background:var(--bg-base); }
+.swatch i { width:26px; height:26px; border-radius:6px; border:1px solid var(--border-base); flex:none; }
+.swatch code { font-size:11px; color:var(--text-muted); }
+</style>
+</head>
+<body data-annotations="on">
+
+<h1>OpenCode Desktop — UI Structure &amp; Design Baseline</h1>
+<p class="lede">
+  Faithful wireframe of the current <b>v2 ("new layout designs") desktop UI</b>, rendered with the app's
+  actual design tokens from <code>packages/ui/src/v2/styles/</code>. Every dashed region is a real UI zone,
+  labeled with the source file that implements it. <b>How to use:</b> edit this file directly — restyle
+  regions, move them, sketch new ones inside the <i>"Your enhancements"</i> boxes — and hand it back as your
+  design intent. Structure, labels, and file references give us a shared vocabulary.
+</p>
+
+<div class="toolbar">
+  <button class="chip nav" data-target="screen-session" aria-pressed="true">Session (main screen)</button>
+  <button class="chip nav" data-target="screen-home">Home</button>
+  <button class="chip nav" data-target="screen-new">New Session</button>
+  <button class="chip nav" data-target="screen-titlebar">Titlebar anatomy</button>
+  <button class="chip nav" data-target="screen-palette">Command Palette</button>
+  <button class="chip nav" data-target="screen-settings">Settings</button>
+  <button class="chip nav" data-target="screen-tokens">Design Tokens</button>
+  <span class="spacer"></span>
+  <button class="chip" id="toggle-annotations" aria-pressed="true">File annotations</button>
+  <button class="chip" id="toggle-scheme" aria-pressed="true">Dark</button>
+</div>
+
+<!-- ════════════════════════════ SESSION ════════════════════════════ -->
+<section id="screen-session" class="screen active">
+  <h2>Session — the main working screen</h2>
+  <p class="hint">Layout: header over a horizontal split of <b>session panel | side panel | terminal column</b>.
+  Widths persist via <code>useLayout()</code>; review/terminal/file-tree toggle from header buttons.
+  Root: <code>packages/app/src/pages/session.tsx:2099</code></p>
+
+  <div class="frame session-frame">
+    <div class="region" style="border-radius:0; border-left:0; border-right:0; border-top:0; display:flex; align-items:center; gap:10px; padding:8px 12px;">
+      <span class="tag">SessionHeader</span>
+      <span class="hint">breadcrumb / session title</span>
+      <span class="pill" style="color:var(--agent-build); border-color:var(--agent-build)">build · claude-fable-5</span>
+      <span class="spacer" style="flex:1"></span>
+      <span class="pill">status</span><span class="pill">⌤ terminal</span><span class="pill">⇆ review</span><span class="pill">🗀 tree</span>
+      <span class="file">components/session/session-header.tsx:139</span>
+    </div>
+
+    <div class="session-body">
+      <!-- session panel -->
+      <div class="col session-panel">
+        <div class="region timeline">
+          <span class="tag">MessageTimeline (virtualized)</span>
+          <span class="file">pages/session/timeline/message-timeline.tsx</span>
+          <div class="msg user">Make the settings dialog resizable</div>
+          <div class="msg">Reading <code>dialog-settings-v2.tsx</code>… <span class="muted">(tool call row)</span></div>
+          <div class="msg">I changed the dialog to use… <span class="muted">(streaming markdown, shiki highlighting)</span></div>
+        </div>
+        <div class="region">
+          <span class="tag">Composer docks (conditional stack)</span>
+          <span class="file">pages/session/composer/session-composer-region.tsx:23</span>
+          <div class="dock">❓ QuestionDock — agent multiple-choice <span class="file" style="display:inline">session-question-dock.tsx</span></div>
+          <div class="dock" style="margin-top:4px">🛡 PermissionDock — allow/deny tool <span class="file" style="display:inline">session-permission-dock.tsx</span></div>
+          <div class="dock" style="margin-top:4px">☑ TodoDock · ⏪ RevertDock · ⏩ FollowupDock</div>
+        </div>
+        <div class="region composer">
+          <span class="tag">PromptInput</span>
+          <span class="file">components/prompt-input.tsx</span>
+          <span class="hint">Ask anything… <span class="muted">(contenteditable; @files, /commands, attachments)</span></span>
+          <div class="row"><span class="pill">＋</span><span class="pill">agent ▾</span><span class="pill">model ▾</span><span style="flex:1"></span><span class="pill" style="background:var(--bg-accent); color:#fff; border-color:var(--bg-accent)">Send ↵</span></div>
+        </div>
+      </div>
+
+      <div class="resize" title="ResizeHandle — session.tsx:2136 (min 450px / max 45vw)"></div>
+
+      <!-- side panel + terminal column -->
+      <div class="col side-col">
+        <div class="region" style="flex:1.4; display:flex; flex-direction:column; padding:0;">
+          <span class="tag">SessionSidePanel — review pane</span>
+          <span class="file" style="padding:2px 8px 0">pages/session/session-side-panel.tsx:225</span>
+          <div class="tabsbar">
+            <span class="tab active">Review (3)</span><span class="tab">Context</span>
+            <span class="tab">main.ts</span><span class="tab muted">＋</span>
+          </div>
+          <div style="flex:1; padding:10px" class="hint">
+            ReviewPanelV2 — per-file diffs (@pierre/trees + shiki), inline line comments, read-only
+            <span class="file">pages/session/v2/review-panel-v2.tsx</span>
+          </div>
+        </div>
+        <div class="region filetree-pane" style="display:flex; flex-direction:column; padding:0;">
+          <span class="tag">File-tree pane</span>
+          <span class="file" style="padding:2px 8px 0">session-side-panel.tsx:403</span>
+          <div class="tabsbar"><span class="tab active">changes (3)</span><span class="tab">all</span></div>
+          <div style="padding:8px" class="hint muted">FileTreeV2 — changed files / full tree</div>
+        </div>
+      </div>
+
+      <div class="resize" title="terminal column split"></div>
+
+      <div class="col" style="flex:.9;">
+        <div class="region" style="flex:1; display:flex; flex-direction:column; padding:0;">
+          <span class="tag">TerminalPanelV2</span>
+          <span class="file" style="padding:2px 8px 0">pages/session/terminal-panel-v2.tsx:190</span>
+          <div class="tabsbar"><span class="tab active">zsh</span><span class="tab">bun dev</span><span class="tab muted">＋</span></div>
+          <div style="padding:6px; flex:1; display:flex;">
+            <div class="term">❯ ghostty-web (WASM) over WebSocket PTY<br/>❯ _</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="notes">
+    <h3>Current-state observations (vs Cursor)</h3>
+    <ul>
+      <li><strong>File tabs are viewers, not editors.</strong> Tabs in the side panel open read-only shiki renders. Cursor's core loop (click file → edit → save) has no equivalent. Biggest single gap.</li>
+      <li><strong>Three toggleable panels compete for horizontal space</strong> (session, review+tree, terminal). No layout presets ("focus chat", "focus review", zen), no drag-to-rearrange of panel positions.</li>
+      <li><strong>Review is a strength</strong> — inline comments feeding the agent beats Cursor's plain diff view. Worth doubling down: batch accept/reject per hunk, keyboard-driven review (j/k/space).</li>
+      <li><strong>Composer docks stack vertically</strong> and can push the prompt around when question+permission+todo appear together; visual hierarchy between docks is weak.</li>
+      <li><strong>No global status strip</strong> (branch, diagnostics count, LSP state, token spend). Server exposes all of it; the UI shows almost none persistently.</li>
+    </ul>
+  </div>
+  <div class="enhance"><b>Your enhancements — Session:</b> sketch/notes here…</div>
+</section>
+
+<!-- ════════════════════════════ HOME ════════════════════════════ -->
+<section id="screen-home" class="screen">
+  <h2>Home — launch screen</h2>
+  <p class="hint">A single raised card, centered (max 1080px), two columns.
+  Root: <code>packages/app/src/pages/home.tsx:541</code> (NewHome, inside layout-new.tsx)</p>
+
+  <div class="frame">
+    <div class="home-body">
+      <div class="home-card">
+        <div class="home-col region" style="border-radius:12px 0 0 12px; border:0;">
+          <span class="tag">HomeProjectColumn</span>
+          <span class="file">pages/home.tsx:667</span>
+          <div style="display:flex; justify-content:space-between; font-weight:600; font-size:13px;">Projects <span class="muted">＋</span></div>
+          <div class="list-row"><span class="avatar" style="background:#ee7330"></span> OpenCode <span class="muted" style="margin-left:auto">⋯</span></div>
+          <div class="list-row"><span class="avatar" style="background:#0096b8"></span> my-api</div>
+          <div class="list-row muted">Recently closed ▾</div>
+          <div class="list-row muted">＋ Add project</div>
+          <div style="margin-top:auto" class="list-row muted">⚙ Settings &nbsp;·&nbsp; ? Help</div>
+        </div>
+        <div class="home-col region" style="border-radius:0 12px 12px 0; border:0;">
+          <span class="tag">Sessions column</span>
+          <span class="file">pages/home.tsx:571</span>
+          <div class="region" style="min-height:30px; padding:6px 10px;" >
+            <span class="tag">HomeSessionSearch</span><span class="hint muted">Search sessions…</span>
+            <span class="file">pages/home.tsx:1141</span>
+          </div>
+          <div class="group-title" style="padding-left:2px">Today · OpenCode</div>
+          <div class="list-row"><span class="dot" style="background:var(--state-fg-success)"></span> Fix settings dialog resize</div>
+          <div class="list-row"><span class="dot" style="background:var(--state-fg-warning)"></span> Refactor event reducer <span class="muted" style="margin-left:auto">needs input</span></div>
+          <div class="group-title" style="padding-left:2px">Yesterday</div>
+          <div class="list-row"><span class="dot" style="background:var(--text-faint)"></span> Investigate flaky e2e</div>
+          <div class="list-row muted" style="justify-content:center; margin-top:12px;">
+            <span class="pill" style="background:var(--bg-accent); color:#fff; border-color:var(--bg-accent)">New session</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="notes">
+    <h3>Current-state observations</h3>
+    <ul>
+      <li><strong>Session status legibility:</strong> rows show a status dot + title; "which sessions need me right now" (pending questions/permissions) deserves stronger triage treatment.</li>
+      <li><strong>No activity overview:</strong> nothing like "3 sessions running, 2 awaiting review". A mission-control angle here would out-do Cursor, which has no multi-agent home at all.</li>
+      <li>Empty state (no sessions) is plain text + button (<code>home.tsx:1471</code>) — cheap opportunity for a great first-run impression.</li>
+    </ul>
+  </div>
+  <div class="enhance"><b>Your enhancements — Home:</b> …</div>
+</section>
+
+<!-- ════════════════════════════ NEW SESSION ════════════════════════════ -->
+<section id="screen-new" class="screen">
+  <h2>New Session — draft screen</h2>
+  <p class="hint">Splash-style page, content ~25% from top, only the composer.
+  Root: <code>packages/app/src/pages/new-session.tsx:102</code></p>
+
+  <div class="frame">
+    <div class="newsession-body">
+      <div class="wordmark region" style="border:0; background:transparent;">opencode<span class="file" style="text-align:center">components/session/session-new-design-view.tsx</span></div>
+      <div class="region composer" style="width:100%; max-width:680px;">
+        <span class="tag">PromptInput (variant="new-session")</span>
+        <span class="file">pages/new-session.tsx:129 → components/prompt-input.tsx</span>
+        <span class="hint">What are we building today?</span>
+        <div class="row"><span class="pill">＋</span><span class="pill">agent ▾</span><span class="pill">model ▾</span><span style="flex:1"></span><span class="pill" style="background:var(--bg-accent);color:#fff;border-color:var(--bg-accent)">Start ↵</span></div>
+      </div>
+      <div class="region" style="width:100%; max-width:680px; display:flex; gap:8px; padding:8px;">
+        <span class="tag">Selector row</span>
+        <span class="file">new-session.tsx:144</span>
+        <span class="pill">📁 OpenCode ▾ <span class="muted">(PromptProjectSelector)</span></span>
+        <span class="pill">⎇ worktree: dev ▾ <span class="muted">(PromptWorkspaceSelector, non-prod)</span></span>
+      </div>
+    </div>
+  </div>
+
+  <div class="notes">
+    <h3>Current-state observations</h3>
+    <ul>
+      <li>Clean, but <strong>inert</strong> — no recent prompts, suggested tasks, or repo context (recent branches, open PRs, failing CI) to one-click start from.</li>
+      <li>Worktree selection is hidden behind non-prod flag; safe parallel-session-per-worktree is a differentiator Cursor lacks — deserves first-class UI.</li>
+    </ul>
+  </div>
+  <div class="enhance"><b>Your enhancements — New Session:</b> …</div>
+</section>
+
+<!-- ════════════════════════════ TITLEBAR ════════════════════════════ -->
+<section id="screen-titlebar" class="screen">
+  <h2>Titlebar anatomy (v2, 36px)</h2>
+  <p class="hint">Frameless window; v2 replaces the legacy sidebar with a browser-style tab strip.
+  Root: <code>packages/app/src/components/titlebar.tsx:227</code> (v2 branch :447)</p>
+
+  <div class="frame">
+    <div class="titlebar-demo">
+      <div class="region tl-lights"><span class="tag">traffic lights</span>🔴🟡🟢</div>
+      <div class="region"><span class="tag">Channel pill</span>BETA<span class="file">titlebar.tsx:742</span></div>
+      <div class="region"><span class="tag">Home ⌘B</span>▦<span class="file">titlebar.tsx:471</span></div>
+      <div class="region tl-tabs"><span class="tag">TitlebarTabStrip — session/draft tabs</span>
+        <span class="pill">fix-dialog ×</span>&nbsp;<span class="pill" style="background:var(--bg-layer-03)">event-reducer ×</span>
+        <span class="file">components/titlebar-tab-strip.tsx</span></div>
+      <div class="region"><span class="tag">＋ new tab</span>＋<span class="file">titlebar.tsx:509</span></div>
+      <div class="region tl-spacer"><span class="tag">drag region</span></div>
+      <div class="region"><span class="tag">TitlebarV2Right</span>⟳ update · <i>#opencode-titlebar-right portal</i><span class="file">titlebar.tsx:702</span></div>
+    </div>
+  </div>
+
+  <div class="notes">
+    <h3>Current-state observations</h3>
+    <ul>
+      <li>Tab strip = sessions, like browser tabs. Good model; tab overflow behavior and unread/attention states on tabs are where usability is won.</li>
+      <li>Right side is a portal mount — pages inject status. Means titlebar content is inconsistent across screens; worth defining a fixed grammar (status · usage · update).</li>
+    </ul>
+  </div>
+  <div class="enhance"><b>Your enhancements — Titlebar:</b> …</div>
+</section>
+
+<!-- ════════════════════════════ PALETTE ════════════════════════════ -->
+<section id="screen-palette" class="screen">
+  <h2>Command Palette (⌘K)</h2>
+  <p class="hint">Root: <code>packages/app/src/components/dialog-command-palette-v2.tsx:98</code>;
+  data from <code>command-palette.ts</code>. Empty query → preferred commands + recent files; typed → Commands / Sessions / Files.</p>
+
+  <div class="dialog region" style="padding:0;">
+    <span class="tag">DialogCommandPaletteV2</span>
+    <div class="search">🔍 Type a command or search…</div>
+    <div class="group-title">Commands</div>
+    <div class="result">⇆ Toggle review panel <span class="kbd">⌘⇧R</span></div>
+    <div class="result">⌤ Toggle terminal <span class="kbd">⌘J</span></div>
+    <div class="group-title">Sessions</div>
+    <div class="result"><span class="dot" style="background:var(--state-fg-success)"></span> fix-dialog-resize <span class="muted" style="margin-left:auto">2h ago</span></div>
+    <div class="group-title">Files</div>
+    <div class="result">📄 src/components/titlebar.tsx</div>
+  </div>
+
+  <div class="notes">
+    <h3>Current-state observations</h3>
+    <ul>
+      <li>Solid foundation. Missing vs Cursor: <strong>symbol search</strong> (server LSP could power it), verb-first actions on results (open file in split, reveal in tree), and recent-command ranking.</li>
+    </ul>
+  </div>
+  <div class="enhance"><b>Your enhancements — Palette:</b> …</div>
+</section>
+
+<!-- ════════════════════════════ SETTINGS ════════════════════════════ -->
+<section id="screen-settings" class="screen">
+  <h2>Settings dialog (v2)</h2>
+  <p class="hint">Root: <code>packages/app/src/components/settings-v2/dialog-settings-v2.tsx:28</code> — vertical rail + content panel.</p>
+
+  <div class="dialog region" style="max-width:760px; padding:0;">
+    <span class="tag">DialogSettings (x-large)</span>
+    <div class="settings-grid">
+      <div class="rail region" style="border-radius:0; border:0;">
+        <span class="tag">Tab rail</span>
+        <div class="sec">Desktop</div>
+        <div class="item active">General</div>
+        <div class="item">Shortcuts</div>
+        <div class="sec">Server</div>
+        <div class="item">Servers</div>
+        <div class="item">Providers</div>
+        <div class="item">Models</div>
+        <div class="foot">OpenCode 1.17.14</div>
+      </div>
+      <div class="settings-content region" style="border-radius:0; border:0;">
+        <span class="tag">SettingsGeneralV2</span>
+        <span class="file">settings-v2/general.tsx:230+</span>
+        <div class="setting-row">Language <span class="pill">English ▾</span></div>
+        <div class="setting-row">Auto-accept edits <span class="pill">off</span></div>
+        <div class="setting-row">New layout designs <span class="pill" style="color:var(--text-accent)">on</span></div>
+        <div class="setting-row">Appearance — scheme / theme / fonts <span class="pill">dark · oc-2</span></div>
+        <div class="setting-row">Notifications · Sounds · Updates <span class="muted">…</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="notes">
+    <h3>Current-state observations</h3>
+    <ul>
+      <li>Five tabs, long scrolling General page. No settings search (Cursor/VS Code have one) — add a filter field to the rail.</li>
+      <li>Theme system is strong (30+ JSON themes incl. <code>cursor.json</code>, per-theme syntax tokens) but buried in a row; a visual theme picker would showcase it.</li>
+    </ul>
+  </div>
+  <div class="enhance"><b>Your enhancements — Settings:</b> …</div>
+</section>
+
+<!-- ════════════════════════════ TOKENS ════════════════════════════ -->
+<section id="screen-tokens" class="screen">
+  <h2>Design tokens (v2 semantic layer)</h2>
+  <p class="hint">Source: <code>packages/ui/src/v2/styles/theme.css</code> (semantic) +
+  <code>colors.css</code> (primitives). Light = <code>:root</code>, dark = <code>[data-color-scheme="dark"]</code>.
+  Toggle this page's scheme (top right) to see both. Restyling the app = changing these mappings, so express
+  color intent in these terms.</p>
+
+  <div class="swatches">
+    <div class="swatch"><i style="background:var(--bg-deep)"></i><code>background/bg-deep<br/>window base</code></div>
+    <div class="swatch"><i style="background:var(--bg-base)"></i><code>background/bg-base<br/>panel surface</code></div>
+    <div class="swatch"><i style="background:var(--bg-layer-01)"></i><code>bg-layer-01</code></div>
+    <div class="swatch"><i style="background:var(--bg-layer-02)"></i><code>bg-layer-02</code></div>
+    <div class="swatch"><i style="background:var(--bg-layer-03)"></i><code>bg-layer-03</code></div>
+    <div class="swatch"><i style="background:var(--bg-layer-04)"></i><code>bg-layer-04</code></div>
+    <div class="swatch"><i style="background:var(--bg-accent)"></i><code>bg-accent (blue-600)</code></div>
+    <div class="swatch"><i style="background:var(--text-base)"></i><code>text-base</code></div>
+    <div class="swatch"><i style="background:var(--text-muted)"></i><code>text-muted</code></div>
+    <div class="swatch"><i style="background:var(--text-faint)"></i><code>text-faint</code></div>
+    <div class="swatch"><i style="background:var(--state-fg-success)"></i><code>state/success</code></div>
+    <div class="swatch"><i style="background:var(--state-fg-warning)"></i><code>state/warning</code></div>
+    <div class="swatch"><i style="background:var(--state-fg-danger)"></i><code>state/danger</code></div>
+    <div class="swatch"><i style="background:var(--agent-plan)"></i><code>agent/plan (pink)</code></div>
+    <div class="swatch"><i style="background:var(--agent-build)"></i><code>agent/build (blue)</code></div>
+    <div class="swatch"><i style="background:var(--agent-explore)"></i><code>agent/explore (yellow)</code></div>
+  </div>
+
+  <div class="notes">
+    <h3>Token system notes</h3>
+    <ul>
+      <li>4 elevation layers + deep/base gives real depth vocabulary; the v2 UI leans on "raised rounded panels on deep background".</li>
+      <li>Agent modes (plan/build/explore) each own a color triple (solid/border/background) — a strong identity hook Cursor doesn't have; currently used subtly.</li>
+      <li>User themes are JSON files in <code>packages/ui/src/theme/themes/</code> (30+, incl. a <code>cursor.json</code>).</li>
+    </ul>
+  </div>
+  <div class="enhance"><b>Your enhancements — Tokens / visual language:</b> …</div>
+</section>
+
+<script>
+const screens = document.querySelectorAll("section.screen");
+document.querySelectorAll("button.nav").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll("button.nav").forEach(b => b.setAttribute("aria-pressed", "false"));
+    btn.setAttribute("aria-pressed", "true");
+    screens.forEach(s => s.classList.toggle("active", s.id === btn.dataset.target));
+  });
+});
+document.getElementById("toggle-annotations").addEventListener("click", e => {
+  const on = document.body.dataset.annotations !== "off";
+  document.body.dataset.annotations = on ? "off" : "on";
+  e.currentTarget.setAttribute("aria-pressed", String(!on));
+});
+document.getElementById("toggle-scheme").addEventListener("click", e => {
+  const dark = document.documentElement.dataset.scheme === "dark";
+  document.documentElement.dataset.scheme = dark ? "light" : "dark";
+  e.currentTarget.textContent = dark ? "Light" : "Dark";
+});
+</script>
+</body>
+</html>

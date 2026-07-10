@@ -2,7 +2,7 @@ export * as FileSystem from "./filesystem"
 
 import { makeLocationNode } from "./effect/app-node"
 import path from "path"
-import { Context, Effect, Layer, Schema } from "effect"
+import { Context, Effect, Layer, Option, Schema } from "effect"
 import { FSUtil } from "./fs-util"
 import { Location } from "./location"
 import { PositiveInt, RelativePath } from "./schema"
@@ -88,23 +88,32 @@ const baseLayer = Layer.effect(
         const target = yield* resolve(input.path)
         const info = yield* fs.stat(target.real).pipe(Effect.orDie)
         if (info.type !== "Directory") return yield* Effect.die(new Error("Path is not a directory"))
-        return yield* fs.readDirectoryEntries(target.real).pipe(
-          Effect.orDie,
-          Effect.map((items) =>
-            items
-              .flatMap((item) => {
-                if (item.type !== "file" && item.type !== "directory") return []
-                const absolute = path.join(target.absolute, item.name)
-                const relative = path.relative(target.directory, absolute)
-                return [
-                  Entry.make({
-                    path: RelativePath.make(relative + (item.type === "directory" ? path.sep : "")),
-                    type: item.type,
-                  }),
-                ]
-              })
-              .sort((a, b) => (a.type === b.type ? a.path.localeCompare(b.path) : a.type === "directory" ? -1 : 1)),
+        const items = yield* fs.readDirectoryEntries(target.real).pipe(Effect.orDie)
+        const entries = yield* Effect.forEach(
+          items.filter(
+            (item): item is (typeof items)[number] & { type: "file" | "directory" } =>
+              item.type === "file" || item.type === "directory",
           ),
+          (item) =>
+            Effect.gen(function* () {
+              const absolute = path.join(target.absolute, item.name)
+              const relative = path.relative(target.directory, absolute)
+              // mtime is best-effort so a listing survives entries deleted mid-stat
+              const stat = yield* fs.stat(path.join(target.real, item.name)).pipe(Effect.option)
+              return Entry.make({
+                path: RelativePath.make(relative + (item.type === "directory" ? path.sep : "")),
+                type: item.type,
+                mtime: stat.pipe(
+                  Option.flatMap((value) => value.mtime),
+                  Option.map((date) => date.getTime()),
+                  Option.getOrUndefined,
+                ),
+              })
+            }),
+          { concurrency: 16 },
+        )
+        return entries.sort((a, b) =>
+          a.type === b.type ? a.path.localeCompare(b.path) : a.type === "directory" ? -1 : 1,
         )
       }),
     })

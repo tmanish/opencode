@@ -12,6 +12,8 @@ function greyHex(primitives: Record<string, V2ColorValue>, step: number) {
 }
 
 function resolveGreyRef(value: V2ColorValue, primitives: Record<string, V2ColorValue>) {
+  // Semantic backgrounds may be literal hex (custom schemes) instead of grey refs.
+  if (value.startsWith("#")) return value as HexColor
   const step = value.match(/^var\(--v2-grey-(\d+)\)$/)?.[1]
   if (!step) throw new Error(`Expected grey primitive ref, got ${value}`)
   const hex = greyHex(primitives, Number(step))

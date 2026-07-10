@@ -48,6 +48,8 @@ export const InstancePaths = {
   vcsDiff: "/vcs/diff",
   vcsDiffRaw: "/vcs/diff/raw",
   vcsApply: "/vcs/apply",
+  vcsCommit: "/vcs/commit",
+  vcsPush: "/vcs/push",
   command: "/command",
   agent: "/agent",
   skill: "/skill",
@@ -134,6 +136,27 @@ export const InstanceApi = HttpApi.make("instance")
             identifier: "vcs.apply",
             summary: "Apply VCS patch",
             description: "Apply a raw patch to the current working tree.",
+          }),
+        ),
+        HttpApiEndpoint.post("vcsCommit", InstancePaths.vcsCommit, {
+          query: WorkspaceRoutingQuery,
+          payload: Schema.Struct({ message: Schema.String }),
+          success: described(Vcs.CommandResult, "VCS commit result"),
+        }).annotateMerge(
+          OpenApi.annotations({
+            identifier: "vcs.commit",
+            summary: "Commit all changes",
+            description: "Stage all working tree changes and create a commit with the given message.",
+          }),
+        ),
+        HttpApiEndpoint.post("vcsPush", InstancePaths.vcsPush, {
+          query: WorkspaceRoutingQuery,
+          success: described(Vcs.CommandResult, "VCS push result"),
+        }).annotateMerge(
+          OpenApi.annotations({
+            identifier: "vcs.push",
+            summary: "Push commits",
+            description: "Push the current branch to origin, setting the upstream if needed.",
           }),
         ),
         HttpApiEndpoint.get("command", InstancePaths.command, {

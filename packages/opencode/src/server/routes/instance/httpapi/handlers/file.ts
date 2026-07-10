@@ -88,6 +88,7 @@ export const fileHandlers = HttpApiBuilder.group(InstanceHttpApi, "file", (handl
               path.relative(location.project.directory, path.resolve(location.directory, item.path)) +
                 (item.type === "directory" ? "/" : ""),
             ),
+            mtime: item.mtime,
           }))
         }),
       )

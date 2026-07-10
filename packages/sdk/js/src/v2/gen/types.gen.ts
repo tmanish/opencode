@@ -2264,6 +2264,7 @@ export type FileNode = {
   absolute: string
   type: "file" | "directory"
   ignored: boolean
+  mtime?: number
 }
 
 export type FileContent = {
@@ -2329,6 +2330,11 @@ export type VcsApplyError = {
     message: string
     reason: "non-git" | "not-clean"
   }
+}
+
+export type VcsCommandResult = {
+  ok: boolean
+  output: string
 }
 
 export type Command = {
@@ -4997,6 +5003,7 @@ export type PermissionSavedInfo = {
 export type FileSystemEntry = {
   path: string
   type: "file" | "directory"
+  mtime?: number
 }
 
 export type CommandV2Info = {
@@ -8277,6 +8284,64 @@ export type VcsApplyResponses = {
 }
 
 export type VcsApplyResponse = VcsApplyResponses[keyof VcsApplyResponses]
+
+export type VcsCommitData = {
+  body?: {
+    message: string
+  }
+  path?: never
+  query?: {
+    directory?: string
+    workspace?: string
+  }
+  url: "/vcs/commit"
+}
+
+export type VcsCommitErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+}
+
+export type VcsCommitError = VcsCommitErrors[keyof VcsCommitErrors]
+
+export type VcsCommitResponses = {
+  /**
+   * VCS commit result
+   */
+  200: VcsCommandResult
+}
+
+export type VcsCommitResponse = VcsCommitResponses[keyof VcsCommitResponses]
+
+export type VcsPushData = {
+  body?: never
+  path?: never
+  query?: {
+    directory?: string
+    workspace?: string
+  }
+  url: "/vcs/push"
+}
+
+export type VcsPushErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+}
+
+export type VcsPushError = VcsPushErrors[keyof VcsPushErrors]
+
+export type VcsPushResponses = {
+  /**
+   * VCS push result
+   */
+  200: VcsCommandResult
+}
+
+export type VcsPushResponse = VcsPushResponses[keyof VcsPushResponses]
 
 export type CommandListData = {
   body?: never

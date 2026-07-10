@@ -15,6 +15,7 @@ import { LayoutRoute, useLayout } from "@/context/layout"
 import { usePlatform } from "@/context/platform"
 import { useCommand } from "@/context/command"
 import { useLanguage } from "@/context/language"
+import { rightPanel, toggleRightPanel } from "@/components/app-right-panel"
 import { useSettings } from "@/context/settings"
 import { WindowsAppMenu } from "./windows-app-menu"
 import { applyPath, backPath, forwardPath } from "./titlebar-history"
@@ -50,7 +51,7 @@ const tauriApi = () => (window as unknown as { __TAURI__?: TauriApi }).__TAURI__
 const currentDesktopWindow = () => tauriApi()?.window?.getCurrentWindow?.()
 const currentThemeWindow = () => tauriApi()?.webviewWindow?.getCurrentWebviewWindow?.()
 const legacyTitlebarHeight = 40
-const v2TitlebarHeight = 36
+const v2TitlebarHeight = 44
 const minTitlebarZoom = 0.25
 const windowsControlsBaseWidth = 138 // 3 native Windows caption buttons at 46px each.
 
@@ -229,7 +230,7 @@ export function Titlebar(props: { update?: TitlebarUpdate }) {
       data-slot={useV2Titlebar() ? "titlebar-v2" : undefined}
       classList={{
         "shrink-0 relative flex flex-row": true,
-        "h-9 bg-v2-background-bg-deep overflow-visible": useV2Titlebar(),
+        "h-11 bg-v2-background-bg-deep overflow-visible border-b border-v2-border-border-muted": useV2Titlebar(),
         "h-10 bg-background-base overflow-hidden": !useV2Titlebar(),
         "order-last": bottom(),
       }}
@@ -448,12 +449,11 @@ export function Titlebar(props: { update?: TitlebarUpdate }) {
               <div
                 class="h-full flex-1 overflow-hidden flex flex-row items-center gap-1.5 px-2 md:pr-3"
                 classList={{
-                  "pt-2": !bottom(),
-                  "pb-2": bottom(),
                   "md:pl-2": mac(),
                   "md:pl-4": !mac(),
                 }}
               >
+                <OpencodeMark />
                 <ChannelIndicator />
                 <Show when={windows() || linux()}>
                   <WindowsAppMenu command={command} platform={platform} variant="v2" />
@@ -700,12 +700,24 @@ type TitlebarV2RightState = {
 }
 
 function TitlebarV2Right(props: { state: TitlebarV2RightState }) {
+  const language = useLanguage()
   return (
     <div class="relative z-20 flex shrink-0 items-center justify-end gap-0 overflow-visible">
       <Show when={props.state.update.visible}>
         <TitlebarUpdateIconButton state={props.state.update} />
       </Show>
       <div id="opencode-titlebar-right" class="flex shrink-0 items-center justify-end gap-0" />
+      <IconButtonV2
+        type="button"
+        variant="ghost-muted"
+        size="large"
+        class="mr-1 shrink-0"
+        data-action="titlebar-right-panel-toggle"
+        icon={<IconV2 name="sidebar-right" />}
+        aria-label={language.t("rightpanel.toggle")}
+        aria-pressed={rightPanel.open}
+        onClick={toggleRightPanel}
+      />
     </div>
   )
 }
@@ -736,6 +748,30 @@ function TitlebarUpdateIconButton(props: { state: TitlebarUpdatePillState }) {
         </span>
       </button>
     </div>
+  )
+}
+
+function OpencodeMark() {
+  return (
+    <svg
+      width="16"
+      height="20"
+      viewBox="0 0 32 40"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      class="shrink-0 text-v2-text-text-base"
+      aria-hidden="true"
+    >
+      <g clip-path="url(#oc-mark-clip)">
+        <path d="M24 32H8V16H24V32Z" fill="currentColor" opacity="0.35" />
+        <path d="M24 8H8V32H24V8ZM32 40H0V0H32V40Z" fill="currentColor" />
+      </g>
+      <defs>
+        <clipPath id="oc-mark-clip">
+          <rect width="32" height="40" fill="white" />
+        </clipPath>
+      </defs>
+    </svg>
   )
 }
 

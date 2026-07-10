@@ -292,13 +292,32 @@ export async function bootstrapDirectory(input: {
       () => input.queryClient.fetchQuery(loadReferencesQuery(input.scope, input.directory, input.sdk)),
       () =>
         retry(() =>
-          input.sdk.permission.list().then((x) => {
-            const ids = (x.data ?? []).map((perm) => perm?.sessionID).filter((id): id is string => !!id)
+          Promise.all([
+            input.sdk.permission.list(),
+            // V2 sessions keep pending permissions in the durable core, invisible to the legacy list.
+            input.sdk.v2.permission.request.list({ location: { directory: input.directory } }).catch(() => undefined),
+          ]).then(([x, v2]) => {
+            const fromV2 = (v2?.data?.data ?? []).map(
+              (item): PermissionRequest => ({
+                id: item.id,
+                sessionID: item.sessionID,
+                permission: item.action,
+                patterns: [...(item.resources ?? [])],
+                metadata: item.metadata ?? {},
+                always: [...(item.save ?? [])],
+              }),
+            )
+            const merged = [
+              ...new Map([...(x.data ?? []), ...fromV2].map((item) => [item?.id, item] as const)).values(),
+            ]
+            const ids = merged.map((perm) => perm?.sessionID).filter((id): id is string => !!id)
             const grouped = groupBySession(
-              (x.data ?? []).filter((perm): perm is PermissionRequest => !!perm?.id && !!perm.sessionID),
+              merged.filter((perm): perm is PermissionRequest => !!perm?.id && !!perm.sessionID),
             )
             const warm = input.session
-              ? Promise.all(ids.map((sessionID) => input.session!.resolve(sessionID))).then(() => undefined)
+              ? Promise.all(ids.map((sessionID) => input.session!.resolve(sessionID).catch(() => undefined))).then(
+                  () => undefined,
+                )
               : warmSessions({ ids, store: input.store, setStore: input.setStore, sdk: input.sdk })
             return warm.then(() =>
               batch(() => {
@@ -323,11 +342,24 @@ export async function bootstrapDirectory(input: {
         ),
       () =>
         retry(() =>
-          input.sdk.question.list().then((x) => {
-            const ids = (x.data ?? []).map((question) => question?.sessionID).filter((id): id is string => !!id)
-            const grouped = groupBySession((x.data ?? []).filter((q): q is QuestionRequest => !!q?.id && !!q.sessionID))
+          Promise.all([
+            input.sdk.question.list(),
+            // V2 sessions keep pending questions in the durable core, invisible to the legacy list.
+            input.sdk.v2.question.request.list({ location: { directory: input.directory } }).catch(() => undefined),
+          ]).then(([x, v2]) => {
+            const merged = [
+              ...new Map(
+                [...(x.data ?? []), ...((v2?.data?.data ?? []) as QuestionRequest[])].map(
+                  (item) => [item?.id, item] as const,
+                ),
+              ).values(),
+            ]
+            const ids = merged.map((question) => question?.sessionID).filter((id): id is string => !!id)
+            const grouped = groupBySession(merged.filter((q): q is QuestionRequest => !!q?.id && !!q.sessionID))
             const warm = input.session
-              ? Promise.all(ids.map((sessionID) => input.session!.resolve(sessionID))).then(() => undefined)
+              ? Promise.all(ids.map((sessionID) => input.session!.resolve(sessionID).catch(() => undefined))).then(
+                  () => undefined,
+                )
               : warmSessions({ ids, store: input.store, setStore: input.setStore, sdk: input.sdk })
             return warm.then(() =>
               batch(() => {

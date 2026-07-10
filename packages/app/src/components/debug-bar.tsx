@@ -397,7 +397,7 @@ export function DebugBar(props: { inline?: boolean } = {}) {
       aria-label={language.t("debugBar.ariaLabel")}
       classList={{
         "pointer-events-auto hidden overflow-hidden text-text-strong md:block": true,
-        "mt-[-6px] w-full shrink-0 px-3 py-1": !!props.inline,
+        "w-full shrink-0 px-3 py-1.5": !!props.inline,
         "fixed bottom-3 right-3 z-50 w-[308px] max-w-[calc(100vw-1.5rem)] rounded-xl border border-border-base bg-surface-raised-stronger-non-alpha p-0.5 shadow-[var(--shadow-lg-border-base)] sm:bottom-4 sm:right-4 sm:w-[324px]":
           !props.inline,
       }}

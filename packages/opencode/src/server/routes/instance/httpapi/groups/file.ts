@@ -57,6 +57,7 @@ export const LegacyEntry = Schema.Struct({
   absolute: Schema.String,
   type: Schema.Literals(["file", "directory"]),
   ignored: Schema.Boolean,
+  mtime: Schema.optional(Schema.Finite),
 }).annotate({ identifier: "FileNode" })
 
 export const LegacyContent = Schema.Struct({

@@ -56,7 +56,7 @@ const DEFAULT_TERMINAL_COLORS: Record<"light" | "dark", TerminalColors> = {
     selectionBackground: withAlpha("#211e1e", 0.2),
   },
   dark: {
-    background: "#191515",
+    background: "#000000",
     foreground: "#d4d4d4",
     cursor: "#d4d4d4",
     selectionBackground: withAlpha("#d4d4d4", 0.25),
@@ -238,7 +238,7 @@ export const Terminal = (props: TerminalProps) => {
     if (!variant?.seeds && !variant?.palette) return fallback
     const resolved = resolveThemeVariant(variant, mode === "dark")
     const text = resolved["text-stronger"] ?? fallback.foreground
-    const background = resolved["background-stronger"] ?? fallback.background
+    const background = mode === "dark" ? "#000000" : (resolved["background-stronger"] ?? fallback.background)
     const alpha = mode === "dark" ? 0.25 : 0.2
     const base = text.startsWith("#") ? (text as HexColor) : (fallback.foreground as HexColor)
     const selectionBackground = withAlpha(base, alpha)

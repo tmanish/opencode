@@ -5,8 +5,10 @@ import { IconButtonV2 } from "@opencode-ai/ui/v2/icon-button-v2"
 import { Icon as IconV2 } from "@opencode-ai/ui/v2/icon"
 import { useGlobal } from "@/context/global"
 import { useLanguage } from "@/context/language"
+import { usePermission } from "@/context/permission"
 import { ServerConnection, serverName } from "@/context/server"
 import { displayName, projectForSession } from "@/pages/layout/helpers"
+import { sessionAttention } from "@/pages/layout/project-avatar-state"
 import { SessionTabAvatar } from "@/pages/layout/session-tab-avatar"
 import { showToast } from "@/utils/toast"
 import type { Session } from "@opencode-ai/sdk/v2"
@@ -56,6 +58,13 @@ export function TabNavItem(props: {
     const session = props.session()
     if (!session) return
     return projectForSession(session, serverCtx()?.projects.list() ?? [])
+  })
+  const permission = usePermission()
+  const attention = createMemo(() => {
+    const session = props.session()
+    const ctx = serverCtx()
+    if (!session || !ctx) return false
+    return !!sessionAttention(ctx.sync, permission, session.directory, session.id)
   })
   const title = createMemo(() => props.session()?.title ?? props.fallbackTitle)
 
@@ -274,6 +283,7 @@ export function TabNavItem(props: {
             classList={{
               "overflow-hidden text-clip whitespace-nowrap": !editing(),
               "select-text": editing(),
+              "text-v2-state-fg-warning": attention() && !editing(),
             }}
             contenteditable={editing() ? true : undefined}
             onDblClick={openRename}
