@@ -3,6 +3,8 @@ import { createStore, produce } from "solid-js/store"
 import { createSimpleContext } from "@opencode-ai/ui/context"
 import type { PermissionRequest } from "@opencode-ai/sdk/v2/client"
 import { Persist, persisted } from "@/utils/persist"
+import { showToast } from "@/utils/toast"
+import { useLanguage } from "@/context/language"
 import { useServerSDK } from "@/context/server-sdk"
 import { useServerSync } from "./server-sync"
 import { useParams } from "@solidjs/router"
@@ -49,6 +51,7 @@ export const { use: usePermission, provider: PermissionProvider } = createSimple
   gate: false,
   init: (props: { directory?: Accessor<string | undefined> }) => {
     const params = useParams()
+    const language = useLanguage()
     const serverSDK = useServerSDK()
     const serverSync = useServerSync()
 
@@ -124,15 +127,22 @@ export const { use: usePermission, provider: PermissionProvider } = createSimple
         .respond(input)
         // V2 sessions keep pending permissions in the durable core; after a server
         // restart the legacy in-memory map no longer knows them, so retry via v2.
-        .catch(() =>
-          client.v2.session.permission.reply({
-            sessionID: input.sessionID,
-            requestID: input.permissionID,
-            reply: input.response,
-          }),
+        // Preserve the original error so a real failure isn't masked by a v2 404.
+        .catch((original) =>
+          client.v2.session.permission
+            .reply({
+              sessionID: input.sessionID,
+              requestID: input.permissionID,
+              reply: input.response,
+            })
+            .catch(() => {
+              throw original
+            }),
         )
         .catch(() => {
+          // Roll back so the dock re-enables and the user can retry, and say so.
           responded.delete(input.permissionID)
+          showToast({ variant: "error", title: language.t("common.requestFailed") })
         })
     }
 

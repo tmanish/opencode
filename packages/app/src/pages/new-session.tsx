@@ -145,8 +145,11 @@ export default function NewSessionPage() {
                       <div
                         class="flex min-h-7 min-w-0 items-center gap-0 text-v2-text-text-faint"
                         classList={{
-                          "flex-col justify-center sm:flex-row": showWorkspaceBar(),
-                          "justify-start": !showWorkspaceBar(),
+                          "flex-col sm:flex-row": showWorkspaceBar(),
+                          // Centered in both variants: a lone left-hugging pill under the
+                          // centered composer reads as misplaced for non-git folders, and
+                          // the row would jump on git init when the workspace bar appears.
+                          "justify-center": true,
                         }}
                       >
                         <PromptProjectSelector

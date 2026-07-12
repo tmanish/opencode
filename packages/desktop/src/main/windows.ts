@@ -1,5 +1,6 @@
 import windowState from "electron-window-state"
 import { resolveThemeVariant } from "@opencode-ai/ui/theme/resolve"
+import { resolveThemeVariantV2 } from "@opencode-ai/ui/theme/v2/resolve"
 import type { DesktopTheme } from "@opencode-ai/ui/theme/types"
 import oc2ThemeJson from "../../../ui/src/theme/themes/oc-2.json"
 import { randomUUID } from "node:crypto"
@@ -22,9 +23,17 @@ const clipboardWritePermission = "clipboard-sanitized-write"
 const notificationPermission = "notifications"
 const rendererPermissions = new Set([clipboardWritePermission, notificationPermission])
 const oc2Theme = oc2ThemeJson as DesktopTheme
+// The native window paints before the renderer; use the v2 chrome color
+// (bg-deep, what the titlebar/sidebar render) so there is no mismatched flash.
+// Fall back to the v1 base when a theme leaves the v2 token as a var() ref.
+function chromeBackground(variant: DesktopTheme["light"], isDark: boolean) {
+  const v2 = resolveThemeVariantV2(variant, isDark)["v2-background-bg-deep"]
+  if (typeof v2 === "string" && v2.startsWith("#")) return v2
+  return resolveThemeVariant(variant, isDark)["background-base"]
+}
 const oc2Background = {
-  light: resolveThemeVariant(oc2Theme.light, false)["background-base"],
-  dark: resolveThemeVariant(oc2Theme.dark, true)["background-base"],
+  light: chromeBackground(oc2Theme.light, false),
+  dark: chromeBackground(oc2Theme.dark, true),
 }
 const documentPolicyHeader = "Document-Policy"
 const jsCallStacksDocumentPolicy = "include-js-call-stacks-in-crash-reports"

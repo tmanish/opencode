@@ -15,11 +15,12 @@
 
   document.documentElement.dataset.theme = themeId
   document.documentElement.dataset.colorScheme = mode
-  document.documentElement.style.backgroundColor = isDark ? "#080808" : "#fafafa"
+  // Pre-paint background; matches the default oc-2 chrome so there's no first-frame flash.
+  document.documentElement.style.backgroundColor = isDark ? "#14181a" : "#fafafa"
 
   // Update theme-color meta tag to match app color scheme
   var metas = document.querySelectorAll("meta[name='theme-color']")
-  if (metas.length > 0) metas[0].setAttribute("content", isDark ? "#080808" : "#fafafa")
+  if (metas.length > 0) metas[0].setAttribute("content", isDark ? "#14181a" : "#fafafa")
 
   if (themeId === "oc-2") return
 

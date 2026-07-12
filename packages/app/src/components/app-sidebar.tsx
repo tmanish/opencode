@@ -136,14 +136,21 @@ export function AppSidebar() {
     return sync().session.data.session_working(session.id)
   }
 
+  // Resolve the dir-scoped client in component scope; calling ensureDirSdkContext
+  // inside the queryFn would leak a refcount on every poll (its onCleanup is a
+  // no-op without an owner).
+  const gitClient = createMemo(() => {
+    const project = activeProject()
+    if (!project) return
+    return serverSDK().ensureDirSdkContext(project.worktree).client
+  })
   const gitQuery = useQuery(() => ({
     queryKey: ["sidebar", "vcs", server.key, activeProject()?.worktree ?? ""] as const,
-    enabled: state.tab === "project" && !!activeProject(),
+    enabled: state.tab === "project" && activeProject()?.vcs === "git",
     refetchInterval: 10_000,
     queryFn: async () => {
-      const project = activeProject()
-      if (!project) return { branch: undefined as string | undefined, files: [] as GitFileStatus[] }
-      const client = serverSDK().ensureDirSdkContext(project.worktree).client
+      const client = gitClient()
+      if (!client) return { branch: undefined as string | undefined, files: [] as GitFileStatus[] }
       const [info, status] = await Promise.all([client.vcs.get(), client.vcs.status()])
       return {
         branch: info.data?.branch,
@@ -258,25 +265,29 @@ export function AppSidebar() {
       </Show>
 
       <Show when={state.tab === "project"}>
+        {/* Keyed on the stable worktree string, not the project object, so `project.updated`
+            identity churn doesn't remount and reset the file tree's expansion state. */}
         <Show
-          when={activeProject()}
+          when={activeProject()?.worktree}
           keyed
           fallback={
             <div class="flex-1 px-4 pt-4 text-[12px] text-v2-text-text-faint">{language.t("sidebar.project.empty")}</div>
           }
         >
-          {(project) => (
+          {(worktree) => {
+            const project = createMemo(() => activeProject() ?? ({ worktree, expanded: true } as LocalProject))
+            return (
             <>
               <div class="flex shrink-0 items-center gap-1 px-2 pt-3 pb-1">
                 <MenuV2 gutter={6} modal={false} placement="bottom-start">
                   <MenuV2.Trigger data-action="sidebar-project-switcher" class={`${ROW} h-8`}>
                     <ProjectAvatar
-                      fallback={displayName(project)}
-                      src={getProjectAvatarSource(project.id, project.icon)}
-                      variant={getProjectAvatarVariant(project.icon?.color)}
+                      fallback={displayName(project())}
+                      src={getProjectAvatarSource(project().id, project().icon)}
+                      variant={getProjectAvatarVariant(project().icon?.color)}
                     />
                     <span class={`${ROW_LABEL} text-[13px] [font-weight:530] text-v2-text-text-base`}>
-                      {displayName(project)}
+                      {displayName(project())}
                     </span>
                     <IconV2 name="chevron-down" class="size-3 shrink-0 text-v2-icon-icon-muted" />
                   </MenuV2.Trigger>
@@ -299,7 +310,7 @@ export function AppSidebar() {
                               <span class="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap">
                                 {displayName(item)}
                               </span>
-                              <Show when={item.worktree === project.worktree}>
+                              <Show when={item.worktree === worktree}>
                                 <Icon name="check-small" class="size-4 shrink-0 text-v2-icon-icon-accent" />
                               </Show>
                             </span>
@@ -312,19 +323,19 @@ export function AppSidebar() {
               </div>
               <ScrollView class="min-h-0 flex-1">
                 <div class="flex flex-col gap-px px-2 pb-4">
-                  <button type="button" class={ROW} data-action="sidebar-agent" onClick={() => openAgent(project)}>
+                  <button type="button" class={ROW} data-action="sidebar-agent" onClick={() => openAgent(project())}>
                     <Icon name="speech-bubble" class="size-4 shrink-0" />
                     <span class={`${ROW_LABEL} [font-weight:530] text-v2-text-text-base`}>
                       {language.t("sidebar.agent")}
                     </span>
-                    <Show when={workingOn(project)}>
+                    <Show when={workingOn(project())}>
                       <span
                         aria-hidden="true"
                         data-slot="agent-working-dot"
                         class="size-1.5 shrink-0 animate-pulse rounded-full bg-v2-background-bg-accent"
                       />
                     </Show>
-                    <Show when={sessionsFor(project)[0]}>
+                    <Show when={sessionsFor(project())[0]}>
                       {(session) => (
                         <span class={ROW_TIME}>
                           {getCompactRelativeTime(session().time.updated ?? session().time.created, language.t)}
@@ -333,8 +344,8 @@ export function AppSidebar() {
                     </Show>
                   </button>
                   <SidebarFileTree
-                    project={project}
-                    onOpenFile={(path) => openFileInRightPanel(project.worktree, path)}
+                    project={project()}
+                    onOpenFile={(path) => openFileInRightPanel(worktree, path)}
                     formatTime={(ms) => getCompactRelativeTime(ms, language.t)}
                   />
                 </div>
@@ -343,21 +354,31 @@ export function AppSidebar() {
                 <button type="button" data-action="sidebar-git" class={ROW} onClick={() => openGitInRightPanel()}>
                   <IconV2 name="branch" class="size-4 shrink-0" />
                   <span class="shrink-0">{language.t("sidebar.git")}</span>
-                  <span class="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap text-v2-text-text-faint">
-                    {gitQuery.data?.branch ?? ""}
-                  </span>
                   <Show
-                    when={(gitQuery.data?.files.length ?? 0) > 0}
-                    fallback={<span class="shrink-0 text-v2-text-text-faint">✓</span>}
+                    when={project().vcs === "git"}
+                    fallback={
+                      <span class="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap text-v2-text-text-faint">
+                        {language.t("sidebar.git.none")}
+                      </span>
+                    }
                   >
-                    <span class="flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-v2-background-bg-accent px-1 text-[10px] leading-none text-white tabular-nums">
-                      {gitQuery.data?.files.length}
+                    <span class="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap text-v2-text-text-faint">
+                      {gitQuery.data?.branch ?? ""}
                     </span>
+                    <Show
+                      when={(gitQuery.data?.files.length ?? 0) > 0}
+                      fallback={<span class="shrink-0 text-v2-text-text-faint">✓</span>}
+                    >
+                      <span class="flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-v2-background-bg-accent px-1 text-[10px] leading-none text-white tabular-nums">
+                        {gitQuery.data?.files.length}
+                      </span>
+                    </Show>
                   </Show>
                 </button>
               </div>
             </>
-          )}
+            )
+          }}
         </Show>
       </Show>
 

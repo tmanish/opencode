@@ -228,12 +228,17 @@ export const SessionQuestionDock: Component<{ request: QuestionRequest; onSubmit
     mutationFn: (answers: QuestionAnswer[]) =>
       sdk()
         .client.question.reply({ requestID: props.request.id, answers })
-        .catch(() =>
-          sdk().client.v2.session.question.reply({
-            sessionID: props.request.sessionID,
-            requestID: props.request.id,
-            questionV2Reply: { answers },
-          }),
+        // Preserve the original error so a real failure isn't masked by a v2 404.
+        .catch((original) =>
+          sdk()
+            .client.v2.session.question.reply({
+              sessionID: props.request.sessionID,
+              requestID: props.request.id,
+              questionV2Reply: { answers },
+            })
+            .catch(() => {
+              throw original
+            }),
         ),
     onMutate: () => {
       props.onSubmit()
@@ -249,8 +254,12 @@ export const SessionQuestionDock: Component<{ request: QuestionRequest; onSubmit
     mutationFn: () =>
       sdk()
         .client.question.reject({ requestID: props.request.id })
-        .catch(() =>
-          sdk().client.v2.session.question.reject({ sessionID: props.request.sessionID, requestID: props.request.id }),
+        .catch((original) =>
+          sdk()
+            .client.v2.session.question.reject({ sessionID: props.request.sessionID, requestID: props.request.id })
+            .catch(() => {
+              throw original
+            }),
         ),
     onMutate: () => {
       props.onSubmit()

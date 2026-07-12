@@ -66,4 +66,48 @@ describe("FileSystem", () => {
       }).pipe(provide(directory)),
     ),
   )
+
+  it.live("writes a new file and returns its entry", () =>
+    withTmp((directory) =>
+      Effect.gen(function* () {
+        const entry = yield* (yield* FileSystem.Service).write({
+          path: RelativePath.make("nested/note.txt"),
+          content: "hello",
+        })
+        expect(entry.type).toBe("file")
+        expect(yield* Effect.promise(() => fs.readFile(path.join(directory, "nested/note.txt"), "utf8"))).toBe("hello")
+      }).pipe(provide(directory)),
+    ),
+  )
+
+  it.live("rejects writing through a symlinked parent that leaves the root", () =>
+    withTmp((directory) =>
+      withTmp((outside) =>
+        Effect.gen(function* () {
+          yield* Effect.promise(() => fs.symlink(outside, path.join(directory, "link-dir")))
+          const result = yield* (yield* FileSystem.Service)
+            .write({ path: RelativePath.make("link-dir/escaped.txt"), content: "nope" })
+            .pipe(Effect.exit)
+          expect(Exit.isFailure(result)).toBe(true)
+          expect(yield* Effect.promise(() => fs.readdir(outside))).toEqual([])
+        }).pipe(provide(directory)),
+      ),
+    ),
+  )
+
+  it.live("rejects writing through a dangling symlink that targets outside the root", () =>
+    withTmp((directory) =>
+      withTmp((outside) =>
+        Effect.gen(function* () {
+          const target = path.join(outside, "secret.txt")
+          yield* Effect.promise(() => fs.symlink(target, path.join(directory, "evil")))
+          const result = yield* (yield* FileSystem.Service)
+            .write({ path: RelativePath.make("evil"), content: "nope" })
+            .pipe(Effect.exit)
+          expect(Exit.isFailure(result)).toBe(true)
+          expect(yield* Effect.promise(() => fs.access(target).then(() => true, () => false))).toBe(false)
+        }).pipe(provide(directory)),
+      ),
+    ),
+  )
 })

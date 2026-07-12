@@ -2459,6 +2459,23 @@ export type FilesListOutput = {
   readonly data: ReadonlyArray<{ readonly path: string; readonly type: "file" | "directory"; readonly mtime?: number }>
 }
 
+export type FilesWriteInput = {
+  readonly location?: {
+    readonly location?: { readonly directory?: string | undefined; readonly workspace?: string | undefined } | undefined
+  }["location"]
+  readonly path: { readonly path: string; readonly content: string }["path"]
+  readonly content: { readonly path: string; readonly content: string }["content"]
+}
+
+export type FilesWriteOutput = {
+  readonly location: {
+    readonly directory: string
+    readonly workspaceID?: string
+    readonly project: { readonly id: string; readonly directory: string }
+  }
+  readonly data: { readonly path: string; readonly type: "file" | "directory"; readonly mtime?: number }
+}
+
 export type FilesFindInput = {
   readonly location?: {
     readonly location?: { readonly directory?: string | undefined; readonly workspace?: string | undefined } | undefined

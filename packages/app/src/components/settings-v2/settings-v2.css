@@ -661,3 +661,28 @@
   line-height: 1;
   color: var(--v2-state-fg-danger);
 }
+
+/* Keep tab titles at the same y across tabs: header-row controls float on the
+   title line instead of stretching the row and pushing the title down. */
+.settings-v2-tab-header .settings-v2-tab-header-row {
+  position: relative;
+  display: block;
+}
+
+.settings-v2-tab-header .settings-v2-tab-header-row > :not(.settings-v2-tab-title) {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.settings-v2-dialog {
+  position: relative;
+}
+
+.settings-v2-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 20;
+}

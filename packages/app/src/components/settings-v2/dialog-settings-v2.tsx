@@ -2,6 +2,8 @@ import { Component, createSignal, startTransition } from "solid-js"
 import { Dialog } from "@opencode-ai/ui/v2/dialog-v2"
 import { TabsV2 } from "@opencode-ai/ui/v2/tabs-v2"
 import { Icon } from "@opencode-ai/ui/icon"
+import { Icon as IconV2 } from "@opencode-ai/ui/v2/icon"
+import { IconButtonV2 } from "@opencode-ai/ui/v2/icon-button-v2"
 import { useLanguage } from "@/context/language"
 import { usePlatform } from "@/context/platform"
 import { SettingsGeneralV2 } from "./general"
@@ -27,6 +29,15 @@ export const DialogSettings: Component<{
 
   return (
     <Dialog size="x-large" variant="settings" class="settings-v2-dialog">
+      <IconButtonV2
+        type="button"
+        variant="ghost-muted"
+        size="large"
+        class="settings-v2-close"
+        icon={<IconV2 name="close" size="large" />}
+        aria-label={language.t("ui.common.close")}
+        onClick={() => dialog.close()}
+      />
       <TabsV2
         orientation="vertical"
         variant="settings"

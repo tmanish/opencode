@@ -1,7 +1,9 @@
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js"
 import { createStore, produce } from "solid-js/store"
-import { useQuery } from "@tanstack/solid-query"
+import { makeEventListener } from "@solid-primitives/event-listener"
+import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { ButtonV2 } from "@opencode-ai/ui/v2/button-v2"
+import { FileEditor, type FileEditorController } from "@/components/file-editor"
 import { FileIcon } from "@opencode-ai/ui/file-icon"
 import { Icon } from "@opencode-ai/ui/icon"
 import { Icon as IconV2 } from "@opencode-ai/ui/v2/icon"
@@ -112,7 +114,7 @@ export function openFileInRightPanel(dir: string, path: string) {
       draft.open = true
       if (!draft.files.some((file) => file.dir === dir && file.path === path))
         draft.files = [...draft.files, { dir, path }]
-      draft.tab = `file:${path}`
+      draft.tab = fileTabId({ dir, path })
     }),
   )
   save()
@@ -122,7 +124,7 @@ function closeFileTab(file: PanelFile) {
   setPanel(
     produce((draft) => {
       draft.files = draft.files.filter((item) => !(item.dir === file.dir && item.path === file.path))
-      if (draft.tab === `file:${file.path}`) draft.tab = "terminal"
+      if (draft.tab === fileTabId(file)) draft.tab = "terminal"
     }),
   )
   save()
@@ -130,6 +132,19 @@ function closeFileTab(file: PanelFile) {
 
 function fileName(path: string) {
   return path.replace(/[/\\]$/, "").split(/[/\\]/).pop() ?? path
+}
+
+// Unsaved-edit markers for open file tabs, keyed by `${dir}\0${path}`.
+const [fileDirty, setFileDirty] = createStore<Record<string, boolean>>({})
+
+function fileKey(file: PanelFile) {
+  return `${file.dir}\0${file.path}`
+}
+
+// Tab id includes the directory so the same relative path in two projects
+// never collides (and switching projects can't activate the wrong file).
+function fileTabId(file: PanelFile) {
+  return `file:${file.dir}\0${file.path}`
 }
 
 const HEADER_BUTTON =
@@ -181,7 +196,7 @@ export function AppRightPanel() {
   return (
     <Show when={panel.open}>
       <Show
-        when={activeProject()}
+        when={activeProject()?.worktree}
         keyed
         fallback={
           <aside
@@ -193,7 +208,10 @@ export function AppRightPanel() {
           </aside>
         }
       >
-      {(project) => (
+      {/* Keyed on the stable worktree string, NOT the project object: `project.updated`
+          events churn object identity and would otherwise remount the panel, killing
+          the terminal PTY and discarding unsaved editor edits. */}
+      {(worktree) => (
         <aside
           data-component="app-right-panel"
           class="hidden md:flex shrink-0 min-h-0 min-w-0 flex-col border-l border-v2-border-border-muted bg-v2-background-bg-deep"
@@ -248,25 +266,32 @@ export function AppRightPanel() {
               <GlobeSvg />
               {language.t("rightpanel.browser")}
             </button>
-            <For each={panel.files.filter((file) => file.dir === project.worktree)}>
+            <For each={panel.files.filter((file) => file.dir === worktree)}>
               {(file) => (
                 <div
                   class="group flex h-7 min-w-0 max-w-40 cursor-default items-center gap-1.5 rounded-[6px] px-2 text-[12px] leading-4 [font-weight:530] transition-[background-color,color] duration-[120ms]"
                   classList={{
-                    "bg-v2-background-bg-layer-03 text-v2-text-text-base": panel.tab === `file:${file.path}`,
-                    "text-v2-text-text-faint hover:text-v2-text-text-base": panel.tab !== `file:${file.path}`,
+                    "bg-v2-background-bg-layer-03 text-v2-text-text-base": panel.tab === fileTabId(file),
+                    "text-v2-text-text-faint hover:text-v2-text-text-base": panel.tab !== fileTabId(file),
                   }}
                 >
                   <button
                     type="button"
                     class="flex min-w-0 items-center gap-1.5 focus-visible:outline-none"
                     onClick={() => {
-                      setPanel("tab", `file:${file.path}`)
+                      setPanel("tab", fileTabId(file))
                       save()
                     }}
                   >
                     <FileIcon node={{ path: file.path, type: "file" }} class="size-3.5 shrink-0 grayscale opacity-80" />
                     <span class="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">{fileName(file.path)}</span>
+                    <Show when={fileDirty[fileKey(file)]}>
+                      <span
+                        aria-hidden="true"
+                        class="size-1.5 shrink-0 rounded-full bg-v2-text-text-accent"
+                        title={language.t("rightpanel.file.unsaved")}
+                      />
+                    </Show>
                   </button>
                   <button
                     type="button"
@@ -296,7 +321,7 @@ export function AppRightPanel() {
           </div>
           <div class="relative min-h-0 flex-1">
             <div class="absolute inset-0" classList={{ hidden: panel.tab !== "terminal" }}>
-              <SDKProvider directory={() => project.worktree}>
+              <SDKProvider directory={() => worktree}>
                 <PanelTerminal />
               </SDKProvider>
             </div>
@@ -305,22 +330,29 @@ export function AppRightPanel() {
             </div>
             <Show when={panel.tab === "git"}>
               <div class="absolute inset-0">
-                <PanelGit project={project} />
+                <PanelGit worktree={worktree} vcs={() => activeProject()?.vcs} />
               </div>
             </Show>
-            <Show
-              when={panel.files.find(
-                (file) => file.dir === project.worktree && panel.tab === `file:${file.path}`,
-              )}
-              keyed
-            >
+            <For each={panel.files.filter((file) => file.dir === worktree)}>
               {(file) => (
-                <div class="absolute inset-0">
-                  <SDKProvider directory={() => project.worktree}>
-                    <PanelFileView path={file.path} />
+                <div class="absolute inset-0" classList={{ hidden: panel.tab !== fileTabId(file) }}>
+                  <SDKProvider directory={() => worktree}>
+                    <PanelFileView file={file} />
                   </SDKProvider>
                 </div>
               )}
+            </For>
+            {/* A persisted file tab can belong to a project other than the active one
+                (after switching projects); show a gentle prompt instead of blank. */}
+            <Show
+              when={
+                panel.tab.startsWith("file:") &&
+                !panel.files.some((file) => file.dir === worktree && fileTabId(file) === panel.tab)
+              }
+            >
+              <div class="absolute inset-0 flex items-center justify-center px-6 text-center text-[12px] text-v2-text-text-faint">
+                {language.t("rightpanel.file.otherProject")}
+              </div>
             </Show>
           </div>
         </aside>
@@ -373,14 +405,18 @@ function PanelTerminal() {
   )
 }
 
-function PanelGit(props: { project: LocalProject }) {
+function PanelGit(props: { worktree: string; vcs: () => string | undefined }) {
   const language = useLanguage()
   const serverSDK = useServerSDK()
-  const client = serverSDK().ensureDirSdkContext(props.project.worktree).client
+  const queryClient = useQueryClient()
+  const client = serverSDK().ensureDirSdkContext(props.worktree).client
   const [store, setStore] = createStore({ message: "", busy: false })
 
+  const connected = () => props.vcs() === "git"
+
   const status = useQuery(() => ({
-    queryKey: ["right-panel", "git", props.project.worktree] as const,
+    queryKey: ["right-panel", "git", props.worktree] as const,
+    enabled: connected(),
     refetchInterval: 10_000,
     refetchOnMount: "always" as const,
     staleTime: 0,
@@ -389,6 +425,23 @@ function PanelGit(props: { project: LocalProject }) {
       return { branch: info.data?.branch, files: [...((result.data ?? []) as GitFileStatus[])] }
     },
   }))
+
+  async function initRepository() {
+    if (store.busy) return
+    setStore("busy", true)
+    const ok = await client.project
+      .initGit()
+      .then(() => true)
+      .catch(() => false)
+    setStore("busy", false)
+    if (!ok) {
+      showToast({ variant: "error", title: language.t("sidebar.git.setup.failed") })
+      return
+    }
+    // Refreshed project info arrives through sync; nudge the git queries along.
+    void queryClient.invalidateQueries({ queryKey: ["right-panel", "git"] })
+    void queryClient.invalidateQueries({ queryKey: ["sidebar", "vcs"] })
+  }
 
   async function commit() {
     if (!store.message.trim() || store.busy) return
@@ -419,6 +472,29 @@ function PanelGit(props: { project: LocalProject }) {
   }
 
   return (
+    <Show
+      when={connected()}
+      fallback={
+        <div class="flex size-full flex-col items-center justify-center gap-3 px-8 text-center">
+          <IconV2 name="branch" class="size-6 text-v2-icon-icon-muted" />
+          <div class="text-[13px] leading-5 [font-weight:530] text-v2-text-text-base">
+            {language.t("sidebar.git.setup.title")}
+          </div>
+          <p class="max-w-[280px] text-[12px] leading-5 text-v2-text-text-muted">
+            {language.t("sidebar.git.setup.description")}
+          </p>
+          <button
+            type="button"
+            data-action="git-setup"
+            disabled={store.busy}
+            onClick={() => void initRepository()}
+            class="mt-1 flex h-7 cursor-default items-center rounded-[6px] px-3 text-[13px] [font-weight:600] transition-[background-color,color] duration-[120ms] focus-visible:outline-none enabled:bg-v2-background-bg-accent enabled:text-[#ffffff] enabled:hover:opacity-90 disabled:bg-v2-background-bg-layer-02 disabled:text-v2-text-text-faint"
+          >
+            {language.t("sidebar.git.setup.action")}
+          </button>
+        </div>
+      }
+    >
     <div class="flex size-full flex-col">
       <div class="flex h-7 shrink-0 items-center gap-2 border-b border-v2-border-border-muted px-3 text-[11px] text-v2-text-text-faint">
         <IconV2 name="branch" class="size-3.5 shrink-0" />
@@ -465,40 +541,130 @@ function PanelGit(props: { project: LocalProject }) {
             type="button"
             disabled={store.busy || !store.message.trim() || (status.data?.files.length ?? 0) === 0}
             onClick={() => void commit()}
-            class="flex h-7 cursor-default items-center rounded-[6px] bg-v2-background-bg-accent px-3 text-[13px] [font-weight:530] text-white transition-opacity duration-[120ms] hover:opacity-90 disabled:opacity-50 focus-visible:outline-none"
+            class="flex h-7 cursor-default items-center rounded-[6px] px-3 text-[13px] [font-weight:600] transition-[background-color,color] duration-[120ms] focus-visible:outline-none enabled:bg-v2-background-bg-accent enabled:text-[#ffffff] enabled:hover:opacity-90 disabled:bg-v2-background-bg-layer-02 disabled:text-v2-text-text-faint"
           >
             {language.t("sidebar.git.commit")}
           </button>
         </div>
       </div>
     </div>
+    </Show>
   )
 }
 
-function PanelFileView(props: { path: string }) {
+function PanelFileView(props: { file: PanelFile }) {
   const sdk = useSDK()
   const language = useLanguage()
+  const queryClient = useQueryClient()
   const [state, setState] = createStore({
     loading: true,
+    error: false,
     type: "text" as "text" | "binary",
-    content: "",
+    initial: "",
+    mode: "view" as "view" | "edit",
+    dirty: false,
+    saving: false,
   })
+  let controller: FileEditorController | undefined
+  // Baseline of what's on disk; doc-vs-baseline comparison drives the dirty flag.
+  let saved = ""
 
   onMount(() => {
     sdk()
-      .client.file.read({ path: props.path })
+      .client.file.read({ path: props.file.path })
       .then((result: { data?: { type: "text" | "binary"; content: string } }) => {
-        setState({ loading: false, type: result.data?.type ?? "text", content: result.data?.content ?? "" })
+        saved = result.data?.content ?? ""
+        setState({ loading: false, type: result.data?.type ?? "text", initial: saved })
       })
-      .catch(() => setState({ loading: false, type: "text", content: "" }))
+      // Never present a failed read as an empty editable document — saving that
+      // would overwrite the real file with nothing.
+      .catch(() => setState({ loading: false, error: true }))
   })
+
+  onCleanup(() => {
+    setFileDirty(produce((draft) => delete draft[fileKey(props.file)]))
+  })
+
+  // Cmd/Ctrl+S saves while this file tab is active, even without editor focus,
+  // and always suppresses the browser's own save dialog.
+  makeEventListener(window, "keydown", (event) => {
+    if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "s") return
+    if (panel.tab !== fileTabId(props.file)) return
+    event.preventDefault()
+    void save()
+  })
+
+  function markDirty(doc: string) {
+    const dirty = doc !== saved
+    if (dirty === state.dirty) return
+    setState("dirty", dirty)
+    setFileDirty(fileKey(props.file), dirty)
+  }
+
+  async function save() {
+    if (state.saving || state.mode !== "edit") return
+    const doc = controller?.getDoc() ?? ""
+    if (doc === saved) return
+    setState("saving", true)
+    const ok = await sdk()
+      .client.v2.fs.write({ path: props.file.path, content: doc })
+      .then(() => true)
+      .catch(() => false)
+    setState("saving", false)
+    if (!ok) {
+      showToast({ variant: "error", title: language.t("rightpanel.file.saveFailed") })
+      return
+    }
+    // Re-read the editor: the user may have typed during the await, so mark
+    // clean against the actual current doc rather than the captured one.
+    saved = doc
+    markDirty(controller?.getDoc() ?? doc)
+    showToast(language.t("rightpanel.file.saved"))
+    void queryClient.invalidateQueries({ queryKey: ["right-panel", "git"] })
+    void queryClient.invalidateQueries({ queryKey: ["sidebar", "vcs"] })
+  }
+
+  function discard() {
+    controller?.setDoc(saved)
+    markDirty(saved)
+    setState("mode", "view")
+  }
 
   return (
     <div class="flex size-full flex-col">
-      <div class="flex h-7 shrink-0 items-center border-b border-v2-border-border-muted px-3 text-[11px] text-v2-text-text-faint">
-        <span class="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap" dir="rtl">
-          {props.path}
+      <div class="flex h-8 shrink-0 items-center gap-2 border-b border-v2-border-border-muted px-3 text-[11px] text-v2-text-text-faint">
+        <span class="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap" dir="rtl">
+          {props.file.path}
         </span>
+        <Show when={state.type === "text" && !state.loading && !state.error}>
+          <Show
+            when={state.mode === "edit"}
+            fallback={
+              <ButtonV2
+                variant="neutral"
+                class="h-6 px-2 text-[12px]"
+                onClick={() => {
+                  setState("mode", "edit")
+                  controller?.focus()
+                }}
+              >
+                {language.t("rightpanel.file.edit")}
+              </ButtonV2>
+            }
+          >
+            <ButtonV2 variant="ghost-muted" class="h-6 px-2 text-[12px]" disabled={state.saving} onClick={discard}>
+              {language.t("rightpanel.file.discard")}
+            </ButtonV2>
+            <button
+              type="button"
+              disabled={state.saving || !state.dirty}
+              onClick={() => void save()}
+              class="flex h-6 cursor-default items-center rounded-[6px] px-2.5 text-[12px] [font-weight:600] transition-[background-color,color] duration-[120ms] focus-visible:outline-none enabled:bg-v2-background-bg-accent enabled:text-[#ffffff] enabled:hover:opacity-90 disabled:bg-v2-background-bg-layer-02 disabled:text-v2-text-text-faint"
+            >
+              {language.t("rightpanel.file.save")}
+            </button>
+          </Show>
+        </Show>
       </div>
       <div class="min-h-0 flex-1 overflow-auto">
         <Show
@@ -509,6 +675,11 @@ function PanelFileView(props: { path: string }) {
             </div>
           }
         >
+          <Show when={!state.error} fallback={
+            <div class="flex h-full items-center justify-center px-4 text-center text-[12px] text-v2-text-text-faint">
+              {language.t("rightpanel.file.readFailed")}
+            </div>
+          }>
           <Show
             when={state.type === "text"}
             fallback={
@@ -517,9 +688,18 @@ function PanelFileView(props: { path: string }) {
               </div>
             }
           >
-            <pre class="min-h-full whitespace-pre px-4 py-3 font-mono text-[12px] leading-[1.6] text-v2-text-text-base selection:bg-v2-background-bg-layer-03 select-text cursor-text">
-              {state.content}
-            </pre>
+            <FileEditor
+              doc={state.initial}
+              filename={fileName(props.file.path)}
+              editable={state.mode === "edit"}
+              onDocChanged={markDirty}
+              onRequestSave={() => void save()}
+              controller={(value) => {
+                controller = value
+              }}
+              class="size-full"
+            />
+          </Show>
           </Show>
         </Show>
       </div>
